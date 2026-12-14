@@ -1,8 +1,8 @@
 """Share trained runs through one Hugging Face model repository.
 
-    python3 hub.py push <user>/<repo> runs/lam1e-2_s0 runs/dense_s0     # or runs/*
-    python3 hub.py pull <user>/<repo> lam1e-2_s0 dense_s0               # or --all
-    python3 hub.py list <user>/<repo>
+    python3 hub.py push nndl-team-moe/captioning-moe runs/lam1e-2_s0 runs/dense_s0     # or runs/*
+    python3 hub.py pull nndl-team-moe/captioning-moe lam1e-2_s0 dense_s0               # or --all
+    python3 hub.py list nndl-team-moe/captioning-moe
 
 Repository layout: one folder per run, holding the files of runs/<name>/ unchanged
 (best.pt, ckpt.pt, log.jsonl) plus the vocab.json the run was trained with; runs.json and README.md

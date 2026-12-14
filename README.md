@@ -169,15 +169,17 @@ Everyone on the team can then evaluate the same checkpoints without retraining.
 ```bash
 hf auth login                      # once per machine; or: export HF_TOKEN=...  (write access to upload, read access to download)
 
-python3 hub.py push <user>/<repo> runs/lam1e-2_s0 runs/dense_s0     # or runs/*
-python3 hub.py list <user>/<repo>
-python3 hub.py pull <user>/<repo> lam1e-2_s0 dense_s0               # or --all
+python3 hub.py push nndl-team-moe/captioning-moe runs/lam1e-2_s0 runs/dense_s0     # or runs/*
+python3 hub.py list nndl-team-moe/captioning-moe
+python3 hub.py pull nndl-team-moe/captioning-moe lam1e-2_s0 dense_s0               # or --all
 
-HUB_REPO=<user>/<repo> bash run_all.sh 1                            # upload each run as soon as it finishes
+HUB_REPO=nndl-team-moe/captioning-moe bash run_all.sh 1                            # upload each run as soon as it finishes
 ```
 
-- The repository is created on the first push and is **private** unless `--public` is given. Teammates need
-  to be added to it (or it must live in a shared organization) before they can pull.
+- The team's runs are in `nndl-team-moe/captioning-moe`, a **private** repository of the team organization
+  `nndl-team-moe`: you need to be a member of the organization (role `write` to push) before you can push or pull.
+- Any other `<owner>/<repo>` works the same way. A repository is created on the first push and is private
+  unless `--public` is given.
 - Layout: one folder per run with `ckpt.pt` (last epoch), `best.pt` (lowest dev NLL), `log.jsonl` and the
   `vocab.json` the run was trained with. `runs.json` and the repository's `README.md` list every uploaded run
   with its settings, epochs, and last and best dev NLL.

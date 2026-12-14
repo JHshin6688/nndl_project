@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: bash run_all.sh <moe_layer: 0 or 1>
 # Re-running the same command resumes unfinished runs from their last epoch.
-# Optional: HUB_REPO=<user>/<repo> bash run_all.sh 1   uploads each run to Hugging Face when it finishes (see hub.py).
+# Optional: HUB_REPO=nndl-team-moe/captioning-moe bash run_all.sh 1   uploads each run to Hugging Face when it finishes (see hub.py).
 set -o pipefail
 L=${1:?give the MoE layer}
 mkdir -p logs
