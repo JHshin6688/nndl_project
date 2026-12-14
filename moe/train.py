@@ -48,12 +48,13 @@ def main():
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: (s + 1) / warm if s < warm else
                                               0.5 * (1 + math.cos(math.pi * (s - warm) / max(1, total - warm))))
     scaler = torch.amp.GradScaler(device, enabled=device == "cuda")  # T4: fp16 + loss scaling
-    start = 0
+    start, best = 0, float("inf")
     ckpt = f"{out}/ckpt.pt"
     if os.path.exists(ckpt):  # resume
         c = torch.load(ckpt, map_location=device)
         model.load_state_dict(c["model"]); opt.load_state_dict(c["opt"])
         sched.load_state_dict(c["sched"]); scaler.load_state_dict(c["scaler"]); start = c["epoch"]
+        best = c.get("best", best)
         print("resumed from epoch", start)
 
     for ep in range(start, a.epochs):
@@ -77,11 +78,14 @@ def main():
             if it % 100 == 0:
                 print(f"ep{ep} {it}/{steps} cap={cap.item():.3f} {(time.time()-t0)/(it+1):.3f}s/it", flush=True)
         d = nll(model, dev, device)
-        log = {"epoch": ep + 1, "dev_nll": d, "minutes": (time.time() - t0) / 60}
+        log = {"epoch": ep + 1, "dev_nll": d, "minutes": (time.time() - t0) / 60, "best": d < best}
         print(log, flush=True)
         open(f"{out}/log.jsonl", "a").write(json.dumps(log) + "\n")
+        if d < best:  # best.pt = the epoch with the lowest dev NLL so far (model only)
+            best = d
+            torch.save({"model": model.state_dict(), "epoch": ep + 1, "dev_nll": d, "args": vars(a)}, f"{out}/best.pt")
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
-                    "scaler": scaler.state_dict(), "epoch": ep + 1, "args": vars(a)}, ckpt)
+                    "scaler": scaler.state_dict(), "epoch": ep + 1, "best": best, "args": vars(a)}, ckpt)
 
 if __name__ == "__main__":
     main()
