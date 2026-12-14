@@ -194,10 +194,58 @@ HUB_REPO=nndl-team-moe/captioning-moe bash run_all.sh                           
   uploaded with `ckpt.pt` only.
 - The token is read from the login or from `HF_TOKEN`; it is not written anywhere by the code.
 
+## 5. Image swap and occlusion experiments
+
+| File | Role |
+|---|---|
+| `experiments.py` | Runs both experiments on trained MoE runs and saves every word position. |
+| `objects.py` | Word lists that link caption words to the 80 COCO object classes; stop words. |
+| `summarize_ab.py` | Aggregates `results_ab/*.json` into tables. |
+
+Both experiments feed the true captions of val2017 images to a trained model (nothing is generated) and record,
+at every word position, the chosen expert, the router probabilities and the next-word loss. Each caption is run
+three times and only the image differs. val2017 is not used in training or in choosing the checkpoint.
+
+```bash
+python3 experiments.py runs/block2_bal_s0 runs/block2_nobal_s0 --out results_ab     # or runs/block*
+python3 experiments.py runs/block1_bal_s0 --out results_ab --parts swap             # one experiment only
+python3 summarize_ab.py results_ab                                                  # -> results_ab/summary.md
+```
+
+**A. Image swap** (`swap`): own image | an image with a similar caption | an unrelated image.
+- Data: all 5,000 val2017 images, the first 5 captions of each (`--captions-per-image`). Image features come
+  from `feats/val.npy`.
+- Captions are compared by their content words (stop words removed). Similar = the other image that has the
+  caption with the highest Jaccard overlap. Unrelated = a random image none of whose captions shares a content
+  word with the caption.
+- Measures: share of word positions whose expert differs from the own-image run, next to the share expected
+  if the two runs chose experts independently (`1 - sum_i u_i v_i`, with `u`, `v` the expert usage of the two
+  runs), and the increase of the next-word loss.
+
+**B. Occlusion** (`occlusion`): own image | a mentioned object covered | the same boxes moved off the object.
+- Data: every (image, object class) pair where a caption mentions the class (`objects.py`) and COCO marks it in
+  the image. All bounding boxes of the class are covered with gray on the 224 x 224 image before the encoder,
+  and the encoder is run again (needs the val2017 images in `--coco`).
+- A pair is kept when the boxes cover at most 1/3 of the image (`--max-area`) and can be shifted together to a
+  place inside the image where they do not touch the original boxes. That shifted copy is the control. On
+  val2017: 8,858 pairs, 2,808 too large, 875 without a control place, 5,175 kept.
+- Measures: `d` = loss with the object covered minus loss with the own image, `c` = the same for the control;
+  for all words, for the words that name the object, and per expert (the expert chosen with the own image).
+
+The replacement images and the features of the covered images do not depend on the model. They are computed on
+the first call and kept in `eval_cache/`, so every run is measured on the same samples. `--ckpt best|last`
+(default `best`), `--seed` (random choices: unrelated image, place of the control boxes).
+
+Outputs in `--out`: `<run>_swap.json`, `<run>_occlusion.json` (summary numbers) and `<run>_swap.npz`,
+`<run>_occlusion.npz` (one row per word position: token ids, expert, router probabilities and loss in the three
+runs; for occlusion also the sample's class, box area and whether the word names the object). Expert numbers
+are not comparable between runs, so per-expert results are reported per run.
+
 ## Tests (CPU, synthetic data, no COCO needed)
 
 ```bash
 python3 smoke_test.py          # training (MoE in block 1 and 2, balance loss on and off, dense), resume, pilot
 python3 smoke_test_eval.py     # evaluation pipeline and intervention checks (uses a stub POS tagger)
 python3 smoke_test_hub.py      # push / pull with a local folder standing in for Hugging Face (no network)
+python3 smoke_test_experiments.py   # image swap and occlusion on fake COCO files, with an encoder without the DINO weights
 ```

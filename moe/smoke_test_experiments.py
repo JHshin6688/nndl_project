@@ -1,0 +1,77 @@
+"""Synthetic end-to-end test of experiments.py (CPU, fake COCO, encoder without the DINO weights)."""
+import json, os, shutil, subprocess, sys, tempfile
+import numpy as np, torch
+from PIL import Image
+
+code = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, code)
+from data import tokenize
+from model import Captioner
+from objects import find_mentions, content_words
+import experiments as X
+
+# --- 1. caption words -> object classes, box geometry, choice of replacement images
+m = find_mentions(tokenize("A man eats a hot dog while his dog watches the TV."))
+assert m == {"person": [1], "hot dog": [4, 5], "dog": [8], "tv": [11]}
+assert "dog" not in find_mentions(tokenize("two hot dogs on a plate")) and find_mentions(tokenize("the dog's bowl")) == {"dog": [1], "bowl": [2]}
+assert content_words(tokenize("A dog on the grass.")) == {"dog", "grass"}
+assert X.scale_boxes([[10, 10, 20, 20]], 448, 224).tolist() == [[5, 10, 15, 30]]  # rounded outwards
+boxes = np.array([[10, 10, 60, 50], [80, 20, 110, 70]])
+shifts, mask, rng = X.control_offsets(boxes), X.boxes_mask(boxes), np.random.default_rng(0)
+for dx, dy in shifts[rng.choice(len(shifts), 200)]:
+    moved = boxes + np.array([dx, dy, dx, dy])
+    assert moved.min() >= 0 and moved.max() <= X.SIZE and not (X.boxes_mask(moved) & mask).any()
+assert len(X.control_offsets(np.array([[0, 0, 150, 150]]))) == 0  # no room: the sample is dropped
+words = [[tokenize(t)] for t in ["a dog on the grass", "a dog runs on grass", "a pizza on a plate", "a cat on a couch"]]
+pick = X.choose_swaps(words, [(0, 0), (2, 0)], seed=0)
+assert pick["similar"][0] == 1 and pick["similar_overlap"][0] == 2 and pick["unrelated"][0] in (2, 3) and pick["unrelated_overlap"][0] == 0
+print("words, boxes and replacement images: ok")
+
+# --- 2. full pipeline on fake data
+d = tempfile.mkdtemp()
+for p in ["coco/annotations", "coco/val2017", "feats", "runs/moe_s0", "runs/dense_s0"]:
+    os.makedirs(f"{d}/{p}")
+N = 40
+cats = [(1, "person", ["man", "woman"]), (18, "dog", ["dog", "puppy"]), (17, "cat", ["cat", "kitten"])]
+places = ["on the sofa", "near a table", "in the grass", "by a red car"]
+imgs, anns, cap_anns = [], [], []
+for i in range(N):
+    iid = 1000 + i
+    imgs.append({"id": iid, "file_name": f"{iid}.jpg", "height": 96, "width": 128})
+    Image.fromarray(rng.integers(0, 255, (96, 128, 3), dtype=np.uint8)).save(f"{d}/coco/val2017/{iid}.jpg")
+    cid, _, ws = cats[i % 3]
+    x1 = int(rng.integers(0, 40))
+    anns.append({"id": i + 1, "image_id": iid, "category_id": cid, "iscrowd": 0, "area": 30 * 40, "bbox": [x1, 8, 30, 40]})
+    for _ in range(5):
+        cap_anns.append({"image_id": iid, "id": len(cap_anns), "caption": f"A {rng.choice(ws)} {rng.choice(places)}."})
+json.dump({"images": imgs, "annotations": cap_anns}, open(f"{d}/coco/annotations/captions_val2017.json", "w"))
+json.dump({"images": imgs, "annotations": anns, "categories": [{"id": c, "name": n} for c, n, _ in cats]},
+          open(f"{d}/coco/annotations/instances_val2017.json", "w"))
+json.dump([im["id"] for im in imgs], open(f"{d}/feats/val_ids.json", "w"))
+np.save(f"{d}/feats/val.npy", rng.standard_normal((N, 196, 384)).astype(np.float16))
+vocab = ["<pad>", "<bos>", "<eos>", "<unk>"] + sorted({w for a in cap_anns for w in tokenize(a["caption"])})
+json.dump(vocab, open(f"{d}/vocab.json", "w"))
+torch.manual_seed(0)
+for name, layer in [("moe_s0", 1), ("dense_s0", -1)]:
+    torch.save({"model": Captioner(len(vocab), moe_layer=layer).state_dict(), "args": {"moe_layer": layer}}, f"{d}/runs/{name}/best.pt")
+cmd = [sys.executable, f"{code}/experiments.py", "runs/moe_s0", "runs/dense_s0", "--coco", f"{d}/coco", "--feats", f"{d}/feats",
+       "--out", "results_ab", "--batch", "16", "--random-encoder"]
+env = dict(os.environ, PYTHONPATH=code)
+subprocess.run(cmd, cwd=d, env=env, check=True)
+subprocess.run(cmd, cwd=d, env=env, check=True)  # second call: replacement images and covered features come from eval_cache/
+assert sorted(os.listdir(f"{d}/results_ab")) == ["moe_s0_occlusion.json", "moe_s0_occlusion.npz", "moe_s0_swap.json", "moe_s0_swap.npz"]
+s, z = json.load(open(f"{d}/results_ab/moe_s0_swap.json")), np.load(f"{d}/results_ab/moe_s0_swap.npz")
+assert s["n_captions"] == 5 * N and z["pos_expert"].shape == (s["n_word_positions"], 3) and z["pos_probs"].shape[1:] == (3, 8)
+assert (z["item_similar_image_id"] != z["item_image_id"]).all() and (z["item_unrelated_image_id"] != z["item_image_id"]).all()
+assert 0 <= s["similar"]["change_rate"] <= 1 and s["shared_words_mean"]["unrelated"] <= s["shared_words_mean"]["similar"]
+o, z = json.load(open(f"{d}/results_ab/moe_s0_occlusion.json")), np.load(f"{d}/results_ab/moe_s0_occlusion.npz")
+assert o["samples"]["kept"] == N == len(z["sample_image_id"]) and len(o["per_expert"]) == 8
+assert z["pos_target_is_mention"].sum() == o["n_captions"] and z["pos_loss"].shape == (o["n_word_positions"], 3)
+# the word that names the object is word 1 of every fake caption: target of position 1, input of position 2
+assert (z["pos_pos"][z["pos_target_is_mention"]] == 1).all() and (z["pos_pos"][z["pos_input_is_mention"]] == 2).all()
+print("swap:", {k: round(s[k]["change_rate"], 3) for k in ("similar", "unrelated")}, "| occlusion samples:", o["samples"])
+subprocess.run([sys.executable, f"{code}/summarize_ab.py", "results_ab"], cwd=d, env=env, check=True, stdout=subprocess.DEVNULL)
+table = open(f"{d}/results_ab/summary.md").read()
+assert "| moe | 1 |" in table and table.count("| moe_s0 |") == 8
+shutil.rmtree(d)
+print("EXPERIMENTS SMOKE TEST OK")
