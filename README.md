@@ -44,6 +44,7 @@ Tested on a GCP VM with one NVIDIA T4 (n1-standard-8, 30 GB RAM, ~200 GB disk), 
 ```bash
 pip install timm                                          # features
 pip install pycocotools pycocoevalcap nltk matplotlib     # evaluation (NLTK tagger data is downloaded on first use)
+pip install huggingface_hub                               # sharing trained runs (section 4)
 
 mkdir -p ~/coco && cd ~/coco
 wget -c http://images.cocodataset.org/zips/train2017.zip \
@@ -85,7 +86,7 @@ Design choices that matter when reading results:
 | File | Role |
 |---|---|
 | `model.py` | `Captioner` and the `MoE` layer. |
-| `train.py` | Trains one run; saves a checkpoint after every epoch and resumes automatically. |
+| `train.py` | Trains one run; saves a checkpoint after every epoch, keeps the best epoch, and resumes automatically. |
 | `run_all.sh` | Runs all conditions for 3 seeds. |
 | `pilot.py` | Quick check on dev: caption NLL, expert load, and NLL increase when the MoE output is removed at image / word positions. |
 
@@ -108,7 +109,8 @@ Conditions in `run_all.sh` (suffix `_s0/_s1/_s2` = seed):
 | `pooled1e-3`, `pooled1e-2` | yes | 1e-3, 1e-2 | pooled over all positions |
 | `word1e-3`, `word1e-2` | yes | 1e-3, 1e-2 | word positions only (image routing unconstrained) |
 
-Outputs per run: `runs/<name>/ckpt.pt` (model, optimizer, args; overwritten every epoch),
+Outputs per run: `runs/<name>/ckpt.pt` (model, optimizer, args; overwritten every epoch, so it is the last epoch),
+`runs/<name>/best.pt` (model and args of the epoch with the lowest dev NLL),
 `runs/<name>/log.jsonl` (dev NLL per epoch), `logs/<name>.log` (full stdout). Failed runs are listed in
 `logs/failed.txt`; the script then continues with the next run.
 
@@ -134,7 +136,8 @@ python3 eval_models.py runs/dense_s0 --out results --parts cap          # dense:
 python3 summarize.py results                                            # -> results/summary.md
 ```
 
-Options: `--parts cap,q1,q2,q3,q4` (default all), `--n-caption-images` (val images for Q2/Q3, default 1000),
+Options: `--ckpt last|best` (default `last` = `ckpt.pt`; `best` = `best.pt`), `--parts cap,q1,q2,q3,q4` (default all),
+`--n-caption-images` (val images for Q2/Q3, default 1000),
 `--q4-images`, `--min-share` (experts below this token share are ignored in swap loss, default 0.02),
 `--viz N`. Evaluation uses val2017 and can run while training is running (it slows training down a little).
 
@@ -155,9 +158,43 @@ Caveats when interpreting results:
 - Which expert becomes the word expert differs between seeds, so analyse per run and do not pool by expert index.
 - POS tags come from NLTK's tagger on lowercase captions and are approximate.
 
+## 4. Sharing trained runs (Hugging Face)
+
+| File | Role |
+|---|---|
+| `hub.py` | Uploads run folders to one Hugging Face model repository and downloads them again. |
+
+Everyone on the team can then evaluate the same checkpoints without retraining.
+
+```bash
+hf auth login                      # once per machine; or: export HF_TOKEN=...  (write access to upload, read access to download)
+
+python3 hub.py push <user>/<repo> runs/lam1e-2_s0 runs/dense_s0     # or runs/*
+python3 hub.py list <user>/<repo>
+python3 hub.py pull <user>/<repo> lam1e-2_s0 dense_s0               # or --all
+
+HUB_REPO=<user>/<repo> bash run_all.sh 1                            # upload each run as soon as it finishes
+```
+
+- The repository is created on the first push and is **private** unless `--public` is given. Teammates need
+  to be added to it (or it must live in a shared organization) before they can pull.
+- Layout: one folder per run with `ckpt.pt` (last epoch), `best.pt` (lowest dev NLL), `log.jsonl` and the
+  `vocab.json` the run was trained with. `runs.json` and the repository's `README.md` list every uploaded run
+  with its settings, epochs, and last and best dev NLL.
+- `pull` puts a run into `runs/<name>/`, where `eval_models.py` and `pilot.py` expect it, and copies its
+  `vocab.json` to the current folder if there is none. If the local `vocab.json` differs from the run's, it
+  prints a warning: word ids would not match, so evaluate that run with its own vocabulary.
+- `--no-last` skips `ckpt.pt` (about three times the size of `best.pt` because of the optimizer state).
+- `push --tag v1` tags the current set of runs; `pull --revision v1` and `list --revision v1` read that set
+  even after runs are replaced later.
+- Pushing a run again replaces its files and its table row. Runs trained before `best.pt` existed are
+  uploaded with `ckpt.pt` only.
+- The token is read from the login or from `HF_TOKEN`; it is not written anywhere by the code.
+
 ## Tests (CPU, synthetic data, no COCO needed)
 
 ```bash
 python3 smoke_test.py          # training, resume, pilot
 python3 smoke_test_eval.py     # evaluation pipeline and intervention checks (uses a stub POS tagger)
+python3 smoke_test_hub.py      # push / pull with a local folder standing in for Hugging Face (no network)
 ```
