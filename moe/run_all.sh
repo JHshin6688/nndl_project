@@ -15,5 +15,7 @@ for S in 0 1 2; do
   run pooled1e-2_s$S --moe-layer $L --lam 0.01  --seed $S --balance pooled
   run lam1e-3_s$S    --moe-layer $L --lam 0.001 --seed $S
   run pooled1e-3_s$S --moe-layer $L --lam 0.001 --seed $S --balance pooled
+  run word1e-2_s$S   --moe-layer $L --lam 0.01  --seed $S --balance word
+  run word1e-3_s$S   --moe-layer $L --lam 0.001 --seed $S --balance word
 done
 echo ALL DONE

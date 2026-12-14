@@ -18,6 +18,8 @@ def run(*args):
 common = ["--coco", f"{d}/coco", "--feats", f"{d}/feats"]
 for name, layer in [("moe", 1), ("dense", -1)]:
     run(f"{code}/train.py", *common, "--name", name, "--moe-layer", str(layer), "--epochs", "1", "--batch", "32")
+for bal in ["pooled", "word"]:  # other balance-loss scopes ("split" is the default above)
+    run(f"{code}/train.py", *common, "--name", f"moe_{bal}", "--balance", bal, "--lam", "0.01", "--epochs", "1", "--batch", "32")
 run(f"{code}/train.py", *common, "--name", "moe", "--epochs", "2", "--batch", "32")  # resume
 run(f"{code}/pilot.py", *common, "runs/moe")
 shutil.rmtree(d)

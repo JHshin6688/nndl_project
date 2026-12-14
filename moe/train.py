@@ -27,7 +27,7 @@ def main():
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--name", required=True)
-    ap.add_argument("--balance", choices=["split", "pooled"], default="split")
+    ap.add_argument("--balance", choices=["split", "pooled", "word"], default="split")
     a = ap.parse_args()
     random.seed(a.seed); np.random.seed(a.seed); torch.manual_seed(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -67,7 +67,8 @@ def main():
             cap = F.cross_entropy(logits.flatten(0, 1).float(), tgt.flatten(), ignore_index=PAD)
             loss = cap
             if model.moe is not None:
-                loss = cap + a.lam * (model.moe.aux_split if a.balance == "split" else model.moe.aux)
+                aux = {"split": model.moe.aux_split, "pooled": model.moe.aux, "word": model.moe.aux_word}[a.balance]
+                loss = cap + a.lam * aux
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.unscale_(opt)

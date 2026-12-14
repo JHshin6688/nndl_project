@@ -43,6 +43,7 @@ class MoE(nn.Module):
         img = torch.zeros_like(valid)
         img[:, :N_IMG] = True
         self.aux_split = balance(img) + balance(valid & ~img)  # image and word positions separately
+        self.aux_word = balance(valid & ~img)  # only word positions
         self.route = e.reshape(B, L)
         self.probs = p.reshape(B, L, self.n)
         return out.reshape(B, L, d)

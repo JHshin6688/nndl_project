@@ -33,6 +33,8 @@ COCO image --(squash to 224x224)--> frozen DINO ViT-S/16 --> 196 patch features 
   `--balance split` computes it separately over image and word positions and sums the two;
   `--balance pooled` computes it over all positions at once. This choice matters: pooled, the 196 image
   tokens dominate and one expert takes almost all word positions.
+  `--balance word` computes it over word positions only, so image routing is left unconstrained (as with
+  `lambda = 0`) while word routing gets the same pressure as the word term of `split`.
 - Training in fp16 autocast with `GradScaler` (T4 has no bf16).
 
 ## Setup
@@ -91,7 +93,7 @@ Design choices that matter when reading results:
 # one run
 python3 train.py --name lam1e-2_s0 --moe-layer 1 --lam 0.01 --seed 0      # defaults: 4 epochs, batch 256, lr 3e-4
 
-# all conditions (3 seeds x 6 conditions = 18 runs); re-running the same command resumes unfinished runs
+# all conditions (3 seeds x 8 conditions = 24 runs); re-running the same command resumes unfinished runs
 tmux new -s train
 bash run_all.sh 1                  # argument = MoE layer
 ```
@@ -104,13 +106,14 @@ Conditions in `run_all.sh` (suffix `_s0/_s1/_s2` = seed):
 | `lam0` | yes | 0 | - |
 | `lam1e-3`, `lam1e-2` | yes | 1e-3, 1e-2 | split (image and word separately) |
 | `pooled1e-3`, `pooled1e-2` | yes | 1e-3, 1e-2 | pooled over all positions |
+| `word1e-3`, `word1e-2` | yes | 1e-3, 1e-2 | word positions only (image routing unconstrained) |
 
 Outputs per run: `runs/<name>/ckpt.pt` (model, optimizer, args; overwritten every epoch),
 `runs/<name>/log.jsonl` (dev NLL per epoch), `logs/<name>.log` (full stdout). Failed runs are listed in
 `logs/failed.txt`; the script then continues with the next run.
 
 Notes:
-- About 11 min/epoch on a T4, so one 4-epoch run is ~45 min and all 18 runs ~13 h.
+- About 11 min/epoch on a T4, so one 4-epoch run is ~45 min and all 24 runs ~18 h.
 - 8 epochs overfit: dev NLL is lowest around epoch 4 and rises afterwards, and the rise differs between
   conditions. Use the 4-epoch default so that conditions are compared at similar caption quality.
 - Quick pilot of a finished run: `python3 pilot.py runs/<name> [runs/<name2> ...]` (MoE runs only).
