@@ -214,8 +214,9 @@ def _forward(self, h, valid):
     return out.reshape(B, L, d)
 
 
-def load_model(run, vocab_size, device):
-    c = torch.load(f"{run}/ckpt.pt", map_location=device)
+def load_model(run, vocab_size, device, which="last"):
+    """which = "last" (ckpt.pt, the final epoch) or "best" (best.pt, the epoch with the lowest dev NLL)."""
+    c = torch.load(f"{run}/{'best.pt' if which == 'best' else 'ckpt.pt'}", map_location=device)
     model = Captioner(vocab_size, moe_layer=c["args"]["moe_layer"]).to(device).eval()
     model.load_state_dict(c["model"])
     if model.moe is not None:

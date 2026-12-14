@@ -252,6 +252,7 @@ def main():
     ap.add_argument("--viz", type=int, default=0, help="save routing figures for this many images")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--tagger", default="nltk", choices=["nltk", "stub"])
+    ap.add_argument("--ckpt", default="last", choices=["last", "best"], help="last = ckpt.pt, best = best.pt (lowest dev NLL)")
     a = ap.parse_args()
     parts = set(a.parts.split(","))
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -273,8 +274,8 @@ def main():
     for run_dir in a.runs:
         name = os.path.basename(os.path.normpath(run_dir))
         t0 = time.time()
-        model, targs = K.load_model(run_dir, len(vocab), device)
-        res = {"run": run_dir, "args": targs}
+        model, targs = K.load_model(run_dir, len(vocab), device, a.ckpt)
+        res = {"run": run_dir, "args": targs, "ckpt": a.ckpt}
         if "cap" in parts:
             gen = generate(model, data, device)
             res["caption"] = eval_caption(gen, data, labels, present, names)

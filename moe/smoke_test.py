@@ -21,6 +21,8 @@ for name, layer in [("moe", 1), ("dense", -1)]:
 for bal in ["pooled", "word"]:  # other balance-loss scopes ("split" is the default above)
     run(f"{code}/train.py", *common, "--name", f"moe_{bal}", "--balance", bal, "--lam", "0.01", "--epochs", "1", "--batch", "32")
 run(f"{code}/train.py", *common, "--name", "moe", "--epochs", "2", "--batch", "32")  # resume
+log = [json.loads(l) for l in open(f"{d}/runs/moe/log.jsonl")]
+assert len(log) == 2 and log[0]["best"] and os.path.exists(f"{d}/runs/moe/best.pt")  # best.pt = lowest dev NLL so far
 run(f"{code}/pilot.py", *common, "runs/moe")
 shutil.rmtree(d)
 print("SMOKE TEST OK")
