@@ -1,4 +1,4 @@
-"""Word-level tokenizer and in-memory caption/feature batches."""
+"""Word-level tokenizer and caption/feature batches."""
 import json, os, re
 from collections import Counter
 import numpy as np, torch
@@ -24,15 +24,25 @@ def build_vocab(coco, feats, path="vocab.json", min_freq=5):
     caps = load_captions(coco, "train")
     cnt = Counter(w for i in ids for c in caps[i] for w in c)
     vocab = ["<pad>", "<bos>", "<eos>", "<unk>"] + sorted(w for w, n in cnt.items() if n >= min_freq)
-    json.dump(vocab, open(path, "w"))
+    tmp = f"{path}.{os.getpid()}.tmp"  # written in one step, so runs started at the same time never read half a file
+    json.dump(vocab, open(tmp, "w"))
+    os.replace(tmp, path)
     return vocab
+
+def read_through(path):
+    """One sequential read of a feature file. It puts the file into the operating system's file cache, which
+    the memory-mapped features of all training processes on the machine then share."""
+    with open(path, "rb") as f:
+        while f.read(1 << 26):
+            pass
 
 class Split:
     """name: 'train', 'dev' (held-out part of train2017) or 'val' (val2017, final test)."""
     def __init__(self, coco, feats, vocab, name, features=None):
         file = "val" if name == "val" else "train"
         ids = json.load(open(f"{feats}/{file}_ids.json"))
-        self.feats = features if features is not None else np.load(f"{feats}/{file}.npy")
+        # memory-mapped: several runs on one machine share a single copy instead of loading ~18 GB each
+        self.feats = features if features is not None else np.load(f"{feats}/{file}.npy", mmap_mode="r")
         rows = range(len(ids))
         if name == "train":
             rows = range(len(ids) - N_DEV)
@@ -53,7 +63,7 @@ class Split:
         return len(self.rows)
 
     def batch(self, idx, device):
-        f = torch.from_numpy(self.feats[self.rows[idx]]).to(device).float()
+        f = torch.from_numpy(np.ascontiguousarray(self.feats[self.rows[idx]])).to(device).float()
         t = self.toks[torch.from_numpy(idx)]
         n = int((t != PAD).sum(1).max())
         t = t[:, :n].to(device)
