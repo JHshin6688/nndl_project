@@ -79,7 +79,7 @@ hub.push(api, repo, ["runs/moe", "runs/dense", "runs/none"], tag="v1")
 assert api.private[repo] is True and api.tags == ["v1"]
 assert sorted(os.listdir(f"{d}/hub/{repo}/moe")) == ["best.pt", "ckpt.pt", "log.jsonl", "vocab.json"]
 index = {e["run"]: e for e in hub.read_index(api, repo)}
-assert set(index) == {"moe", "dense"} and index["dense"]["lam"] is None and index["moe"]["balance"] == "split"
+assert set(index) == {"moe", "dense"} and index["dense"]["lam"] is None and index["moe"]["balance"] == "word"
 assert index["moe"]["best_dev_nll"] == round(best["dev_nll"], 4) and index["moe"]["has_best"]
 assert "`moe`" in open(f"{d}/hub/{repo}/README.md").read()
 hub.push(api, repo, ["runs/moe"])  # pushing again keeps the other entries

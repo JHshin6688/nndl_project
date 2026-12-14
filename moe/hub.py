@@ -32,7 +32,7 @@ def describe(run):
     best_ep = min(dev, key=dev.get)
     moe = args["moe_layer"] >= 0
     return {"run": name, "moe_layer": args["moe_layer"], "lam": args["lam"] if moe else None,
-            "balance": args.get("balance", "split") if moe else None, "seed": args["seed"],
+            "balance": args.get("balance", "word") if moe else None, "seed": args["seed"],
             "epochs": max(dev), "last_dev_nll": round(dev[max(dev)], 4),
             "best_epoch": best_ep, "best_dev_nll": round(dev[best_ep], 4),
             "has_best": os.path.exists(f"{run}/best.pt"), "uploaded": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}
