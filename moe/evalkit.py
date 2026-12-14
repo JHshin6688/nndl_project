@@ -175,8 +175,8 @@ def patch_labels(coco, ids, cache="eval_cache"):
 
 # ---------------------------------------------------------------- model with interventions
 def _forward(self, h, valid):
-    """Same computation as model.MoE.forward, plus scoped interventions read from self._iv:
-       scope: 'image'|'word'; swap=(i,j); zero_expert=i; zero_all=True; zero_pos=bool[B,196] (image patches)."""
+    """Same computation as model.MoE.forward (word positions only), plus interventions read from self._iv:
+       swap=(i,j): tokens routed to expert i are processed by expert j; zero_expert=i; zero_all=True."""
     B, L, d = h.shape
     x = h.reshape(B * L, d)
     p = F.softmax(self.router(x).float(), dim=-1)
@@ -185,20 +185,13 @@ def _forward(self, h, valid):
     run, zsel = e, None
     iv = getattr(self, "_iv", None)
     if iv:
-        pos = torch.arange(L, device=h.device).repeat(B)
-        scope = iv.get("scope")
-        inscope = None if scope is None else (pos < N_IMG if scope == "image" else pos >= N_IMG)
         if "swap" in iv:
             i, j = iv["swap"]
-            run = torch.where(inscope & (e == i), torch.full_like(e, j), e)
+            run = torch.where(e == i, torch.full_like(e, j), e)
         if "zero_expert" in iv:
-            zsel = inscope & (e == iv["zero_expert"])
+            zsel = e == iv["zero_expert"]
         if iv.get("zero_all"):
-            zsel = inscope
-        if "zero_pos" in iv:
-            z = torch.zeros(B, L, dtype=torch.bool, device=h.device)
-            z[:, :N_IMG] = iv["zero_pos"]
-            zsel = z.reshape(-1)
+            zsel = torch.ones_like(e, dtype=torch.bool)
     out = None
     for i in range(self.n):
         idx = (run == i).nonzero(as_tuple=True)[0]
@@ -218,7 +211,11 @@ def load_model(run, vocab_size, device, which="last"):
     """which = "last" (ckpt.pt, the final epoch) or "best" (best.pt, the epoch with the lowest dev NLL)."""
     c = torch.load(f"{run}/{'best.pt' if which == 'best' else 'ckpt.pt'}", map_location=device)
     model = Captioner(vocab_size, moe_layer=c["args"]["moe_layer"]).to(device).eval()
-    model.load_state_dict(c["model"])
+    try:
+        model.load_state_dict(c["model"])
+    except RuntimeError as err:
+        raise SystemExit(f"{run} does not fit the current model. MoE runs trained before the image positions got "
+                         f"their own FFN cannot be loaded.\n{err}")
     if model.moe is not None:
         model.moe._iv = None
         model.moe.forward = types.MethodType(_forward, model.moe)
@@ -265,63 +262,7 @@ def run(model, sub, iv=None, per_token=False, collect_route=False):
         if per_token:
             per.append(nll.cpu().numpy())
         if collect_route:
-            routes.append(model.moe.route[:, N_IMG:].cpu().numpy())
+            routes.append(model.moe.route.cpu().numpy())
     if model.moe is not None:
         model.moe._iv = None
     return tot / cnt, per, routes
-
-
-@torch.no_grad()
-def image_pass(model, data, device, bs=250, want_h=False):
-    """Router decisions for every image token. Image tokens never attend to words, so a one-word input suffices."""
-    N = len(data.ids)
-    route = np.zeros((N, N_IMG), np.uint8)
-    probs = np.zeros((N, N_IMG, N_EXP), np.float16)
-    hs = np.zeros((N, N_IMG, 384), np.float16) if want_h else None
-    store = {}
-    hook = model.moe.register_forward_pre_hook(lambda m, a: store.__setitem__("h", a[0][:, :N_IMG])) if want_h else None
-    for s in range(0, N, bs):
-        f = torch.from_numpy(np.asarray(data.feats[s:s + bs])).to(device).float()
-        words = torch.full((len(f), 1), BOS, device=device)
-        with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
-            model(f, words)
-        route[s:s + bs] = model.moe.route[:, :N_IMG].cpu().numpy()
-        probs[s:s + bs] = model.moe.probs[:, :N_IMG].cpu().numpy()
-        if want_h:
-            hs[s:s + bs] = store["h"].float().cpu().numpy()
-    if hook:
-        hook.remove()
-    return route, probs, hs
-
-
-# ---------------------------------------------------------------- k-means baseline
-def kmeans(X, k=N_EXP, iters=25, seed=0):
-    g = torch.Generator().manual_seed(seed)
-    X = X.float()
-    C = X[torch.randperm(len(X), generator=g)[:k]].clone()
-    for _ in range(iters):
-        a = torch.cdist(X, C).argmin(1)
-        for j in range(k):
-            m = a == j
-            if m.any():
-                C[j] = X[m].mean(0)
-    return C
-
-
-def kmeans_assign(X, C, chunk=100000):
-    return torch.cat([torch.cdist(X[s:s + chunk].float(), C).argmin(1) for s in range(0, len(X), chunk)])
-
-
-def kmeans_labels(arr, n_fit=200000, seed=0):
-    """arr: (N,196,d) -> (N,196) cluster ids. Fit on a random subset of tokens."""
-    N, P, d = arr.shape
-    flat = torch.from_numpy(np.ascontiguousarray(arr.reshape(-1, d)))
-    g = torch.Generator().manual_seed(seed)
-    sub = flat[torch.randperm(len(flat), generator=g)[:n_fit]]
-    C = kmeans(sub, seed=seed)
-    return kmeans_assign(flat, C).numpy().reshape(N, P)
-
-
-def position_zones():
-    r, c = np.divmod(np.arange(N_IMG), 14)
-    return (r // 7) * 4 + (c // 4)  # 2 x 4 spatial zones
