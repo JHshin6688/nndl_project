@@ -1,6 +1,6 @@
 import argparse, json, math, os, random, time
 import numpy as np, torch, torch.nn.functional as F
-from data import Split, build_vocab, PAD
+from data import Split, build_vocab, read_through, PAD
 from model import Captioner
 
 @torch.no_grad()
@@ -35,7 +35,8 @@ def main():
     os.makedirs(out, exist_ok=True)
 
     vocab = build_vocab(a.coco, a.feats)
-    print("loading features into RAM ...", flush=True)
+    print("reading features ...", flush=True)
+    read_through(f"{a.feats}/train.npy")
     train = Split(a.coco, a.feats, vocab, "train")
     dev = Split(a.coco, a.feats, vocab, "dev", features=train.feats)
     model = Captioner(len(vocab), moe_layer=a.moe_layer).to(device)
