@@ -1,6 +1,6 @@
 import argparse, json, math, os, random, time
 import numpy as np, torch, torch.nn.functional as F
-from data import Split, build_vocab, PAD
+from data import Split, build_vocab, read_through, PAD
 from model import Captioner
 
 @torch.no_grad()
@@ -20,14 +20,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--coco", default=os.path.expanduser("~/coco"))
     ap.add_argument("--feats", default="feats")
-    ap.add_argument("--lam", type=float, default=0.01)
-    ap.add_argument("--moe-layer", type=int, default=1)
+    ap.add_argument("--lam", type=float, default=0.01, help="weight of the balance loss (word positions); 0 = off")
+    ap.add_argument("--moe-layer", type=int, default=1, help="0 = block 1, 1 = block 2, -1 = dense baseline")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--epochs", type=int, default=4)
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--name", required=True)
-    ap.add_argument("--balance", choices=["split", "pooled", "word"], default="split")
     a = ap.parse_args()
     random.seed(a.seed); np.random.seed(a.seed); torch.manual_seed(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -35,7 +34,8 @@ def main():
     os.makedirs(out, exist_ok=True)
 
     vocab = build_vocab(a.coco, a.feats)
-    print("loading features into RAM ...", flush=True)
+    print("reading features ...", flush=True)
+    read_through(f"{a.feats}/train.npy")
     train = Split(a.coco, a.feats, vocab, "train")
     dev = Split(a.coco, a.feats, vocab, "dev", features=train.feats)
     model = Captioner(len(vocab), moe_layer=a.moe_layer).to(device)
@@ -68,8 +68,7 @@ def main():
             cap = F.cross_entropy(logits.flatten(0, 1).float(), tgt.flatten(), ignore_index=PAD)
             loss = cap
             if model.moe is not None:
-                aux = {"split": model.moe.aux_split, "pooled": model.moe.aux, "word": model.moe.aux_word}[a.balance]
-                loss = cap + a.lam * aux
+                loss = cap + a.lam * model.moe.aux  # balance loss over word positions; --lam 0 turns it off
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.unscale_(opt)

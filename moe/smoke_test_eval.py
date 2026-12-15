@@ -46,30 +46,27 @@ with torch.no_grad():
     b = model(f, w)
     print("patched == original:", torch.allclose(a, b, atol=1e-6))
     route0 = model.moe.route.clone()
-    model.moe._iv = {"scope": "image", "swap": (int(route0[0, 0]), (int(route0[0, 0]) + 1) % 8)}
+    print("only word positions are routed:", tuple(route0.shape) == tuple(w.shape))
+    model.moe._iv = {"swap": (int(route0[0, 0]), (int(route0[0, 0]) + 1) % 8)}
     c = model(f, w)
-    print("image-scope swap changes output:", not torch.allclose(a, c), "| word routes at the MoE layer unchanged:",
-          bool((model.moe.route[:, 196:] == route0[:, 196:]).all()))
-    model.moe._iv = {"scope": "word", "zero_all": True}
+    print("swap changes output:", not torch.allclose(a, c), "| routes unchanged:", bool((model.moe.route == route0).all()))
+    model.moe._iv = {"zero_all": True}
     c = model(f, w)
-    print("word-scope zero changes output:", not torch.allclose(a, c))
-    model.moe._iv = {"zero_pos": torch.zeros(3, 196, dtype=torch.bool)}
-    print("empty zero_pos == baseline:", torch.allclose(a, model(f, w), atol=1e-6))
-    # image routing from the one-word pass equals routing in a full pass
+    print("zero changes output:", not torch.allclose(a, c))
+    model.moe._iv = {"zero_expert": 8}  # no such expert: nothing is removed
+    print("empty zero == baseline:", torch.allclose(a, model(f, w), atol=1e-6))
     model.moe._iv = None
-    model(f, w)
-    full = model.moe.route[:, :196].clone()
-    model(f, w[:, :1])
-    print("image routes independent of words:", bool((model.moe.route[:, :196] == full).all()))
+    # the image positions do not depend on the words, and the router plays no part in them
+    g = torch.randn(3, 196, 384)
+    print("other image changes output:", not torch.allclose(a, model(g, w)))
 
 # --- 2. full pipeline
 env = dict(os.environ, PYTHONPATH=code)
 cmd = [sys.executable, f"{code}/eval_models.py", "runs/moe_s0", "runs/dense_s0", "--coco", f"{d}/coco", "--feats", f"{d}/feats",
-       "--out", "results", "--n-caption-images", "20", "--q4-images", "30", "--tagger", "stub", "--viz", "4"]
+       "--out", "results", "--n-caption-images", "20", "--tagger", "stub"]
 subprocess.run(cmd, cwd=d, env=env, check=True)
 subprocess.run([sys.executable, f"{code}/summarize.py", "results"], cwd=d, env=env, check=True)
 r = json.load(open(f"{d}/results/moe_s0.json"))
 print("keys:", sorted(r))
-print("figures:", sorted(f for f in os.listdir(f"{d}/results") if f.endswith(".png")))
 shutil.rmtree(d)
 print("EVAL SMOKE TEST OK")

@@ -1,4 +1,7 @@
-"""DINO features -> linear projection -> 3-layer decoder with one top-1 MoE layer."""
+"""DINO features -> linear projection -> 3-layer decoder with one top-1 MoE layer.
+
+In the MoE block the feed-forward part is split by position type: word positions go through the router and
+the 8 experts, the 196 image positions go through one ordinary FFN and never reach the router."""
 import torch, torch.nn as nn, torch.nn.functional as F
 from data import PAD, MAX_WORDS
 
@@ -13,10 +16,11 @@ class MoE(nn.Module):
         self.n = n_experts
         self.router = nn.Linear(d, n_experts, bias=False)
         self.experts = nn.ModuleList(ffn(d) for _ in range(n_experts))
-        self.zero = None   # bool [B,L]: zero the MoE output here (ablation)
+        self.zero = None   # bool [B,T]: zero the MoE output here (ablation)
         self.remap = None  # long [n]: tokens routed to i are processed by expert remap[i] (swap)
 
     def forward(self, h, valid):
+        """h: [B, T, d], the word positions only. valid: bool [B, T], False at padding."""
         B, L, d = h.shape
         x = h.reshape(B * L, d)
         p = F.softmax(self.router(x).float(), dim=-1)
@@ -34,16 +38,10 @@ class MoE(nn.Module):
         out = out * top_p.unsqueeze(-1).to(out.dtype)  # weight stays p of the originally routed expert
         if self.zero is not None:
             out = out.masked_fill(self.zero.reshape(-1, 1), 0)
-        # Switch-style balance loss, padding excluded
-        def balance(m):
-            m = m.reshape(-1)
-            f = F.one_hot(e[m], self.n).float().mean(0)
-            return self.n * (f * p[m].mean(0)).sum()
-        self.aux = balance(valid)  # pooled over all tokens (dominated by the 196 image tokens)
-        img = torch.zeros_like(valid)
-        img[:, :N_IMG] = True
-        self.aux_split = balance(img) + balance(valid & ~img)  # image and word positions separately
-        self.aux_word = balance(valid & ~img)  # only word positions
+        # Switch-style balance loss over the word positions of the batch, padding excluded
+        m = valid.reshape(-1)
+        f = F.one_hot(e[m], self.n).float().mean(0)
+        self.aux = self.n * (f * p[m].mean(0)).sum()
         self.route = e.reshape(B, L)
         self.probs = p.reshape(B, L, self.n)
         return out.reshape(B, L, d)
@@ -56,6 +54,7 @@ class Block(nn.Module):
         self.qkv, self.proj = nn.Linear(d, 3 * d), nn.Linear(d, d)
         self.is_moe = moe
         self.mlp = MoE(d) if moe else ffn(d)
+        self.img_ffn = ffn(d) if moe else None  # MoE block only: the FFN of the image positions
 
     def forward(self, x, mask, valid):
         B, L, d = x.shape
@@ -63,7 +62,11 @@ class Block(nn.Module):
         a = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
         x = x + self.proj(a.transpose(1, 2).reshape(B, L, d))
         h = self.n2(x)
-        return x + (self.mlp(h, valid) if self.is_moe else self.mlp(h))
+        if not self.is_moe:
+            return x + self.mlp(h)
+        img = self.img_ffn(h[:, :N_IMG])
+        word = self.mlp(h[:, N_IMG:], valid[:, N_IMG:])
+        return x + torch.cat([img, word.to(img.dtype)], 1)
 
 class Captioner(nn.Module):
     def __init__(self, vocab_size, d=384, heads=6, layers=3, moe_layer=1):

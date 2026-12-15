@@ -1,7 +1,7 @@
 """Share trained runs through one Hugging Face model repository.
 
-    python3 hub.py push nndl-team-moe/captioning-moe runs/lam1e-2_s0 runs/dense_s0     # or runs/*
-    python3 hub.py pull nndl-team-moe/captioning-moe lam1e-2_s0 dense_s0               # or --all
+    python3 hub.py push nndl-team-moe/captioning-moe runs/block2_bal_s0 runs/block2_nobal_s0     # or runs/*
+    python3 hub.py pull nndl-team-moe/captioning-moe block2_bal_s0 block2_nobal_s0               # or --all
     python3 hub.py list nndl-team-moe/captioning-moe
 
 Repository layout: one folder per run, holding the files of runs/<name>/ unchanged
@@ -32,7 +32,7 @@ def describe(run):
     best_ep = min(dev, key=dev.get)
     moe = args["moe_layer"] >= 0
     return {"run": name, "moe_layer": args["moe_layer"], "lam": args["lam"] if moe else None,
-            "balance": args.get("balance", "split") if moe else None, "seed": args["seed"],
+            "balance": args.get("balance", "word") if moe else None, "seed": args["seed"],
             "epochs": max(dev), "last_dev_nll": round(dev[max(dev)], 4),
             "best_epoch": best_ep, "best_dev_nll": round(dev[best_ep], 4),
             "has_best": os.path.exists(f"{run}/best.pt"), "uploaded": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}
