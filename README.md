@@ -1,12 +1,15 @@
 # Do MoE Experts in a Captioning Model Use the Image?
 
-We train a small image-captioning model whose decoder contains one MoE layer at the **word positions** and ask:
+We train a small image-captioning model whose decoder contains one MoE layer at the **word positions**. The
+experts process words only, and the image reaches them only through attention. We ask how much, and through
+what, the image takes part in which expert handles a word:
 
-- At a word position, does the picture affect *which expert is chosen*? (Experiment A: same caption, other picture)
-- Do experts differ in *how much their word positions rely on the picture*? (Experiment B: object covered in the picture)
+- How much does the image decide which expert handles a word? (same caption, other image: `r`)
+- When the text is the same, does the expert follow the object in the image? (positions that have read only `<bos> a`: `A`)
+- Are the words that need the image handled by particular experts? (object covered in the image: `d - c` per expert)
 
-This repository currently holds the model, training, sharing of trained runs, and the caption-quality and
-word-position checks. The code of Experiments A and B is added separately.
+This repository holds the model, training, sharing of trained runs, the caption-quality and word-position
+checks, and these experiments (section 5).
 
 All code lives in [`moe/`](moe/). **Run every command from inside `moe/`**: `feats/`, `runs/`, `logs/`,
 `results*/`, `eval_cache/` and `vocab.json` are created relative to the current directory.
@@ -197,52 +200,81 @@ HUB_REPO=nndl-team-moe/captioning-moe bash run_all.sh                           
 
 ## 5. Image swap and occlusion experiments
 
+Question: the experts process words only, and the image reaches them only through attention. How much, and
+through what, does the image take part in which expert handles a word?
+
 | File | Role |
 |---|---|
-| `experiments.py` | Runs both experiments on trained MoE runs and saves every word position. |
+| `experiments.py` | Runs the experiments on trained runs, saves every word position and computes the measures. |
 | `objects.py` | Word lists that link caption words to the 80 COCO object classes; stop words. |
 | `summarize_ab.py` | Aggregates `results_ab/*.json` into tables. |
 
-Both experiments feed the true captions of val2017 images to a trained model (nothing is generated) and record,
+The experiments feed the true captions of val2017 images to a trained model (nothing is generated) and record,
 at every word position, the chosen expert, the router probabilities and the next-word loss. Each caption is run
 three times and only the image differs. val2017 is not used in training or in choosing the checkpoint.
 
 ```bash
-python3 experiments.py runs/block2_bal_s0 runs/block2_nobal_s0 --out results_ab     # or runs/block*
-python3 experiments.py runs/block1_bal_s0 --out results_ab --parts swap             # one experiment only
+python3 experiments.py runs/block* runs/dense* --out results_ab                      # all runs
+python3 experiments.py runs/block1_bal_s0 --out results_ab --parts swap             # one run, one part
 python3 summarize_ab.py results_ab                                                  # -> results_ab/summary.md
 ```
 
-**A. Image swap** (`swap`): own image | an image with a similar caption | an unrelated image.
+| Measure | Part | What it says | 0 means | Reference |
+|---|---|---|---|---|
+| `r` | `swap` | How much the image decides which expert handles a word | the text alone decides | dense model + k-means |
+| `A` | `swap` (own image) | Whether the expert follows the object in the image when the text is the same | the expert says nothing about the object | object groups shuffled |
+| `d - c` per expert | `occlusion` | Whether the words that need the image are handled by particular experts | covering the object costs no more than the control | expert labels shuffled |
+
+**Image swap** (`swap`): own image | an image with a similar caption | an unrelated image.
 - Data: all 5,000 val2017 images, the first 5 captions of each (`--captions-per-image`). Image features come
   from `feats/val.npy`.
 - Captions are compared by their content words (stop words removed). Similar = the other image that has the
   caption with the highest Jaccard overlap. Unrelated = a random image none of whose captions shares a content
   word with the caption.
-- Measures: share of word positions whose expert differs from the own-image run, next to the share expected
-  if the two runs chose experts independently (`1 - sum_i u_i v_i`, with `u`, `v` the expert usage of the two
-  runs), and the increase of the next-word loss.
+- `r` = share of word positions whose expert differs from the own-image run, divided by the share expected for
+  two unrelated assignments (`1 - sum_i u_i v_i`, with `u`, `v` the expert usage of the two runs). 0: the text
+  alone decides the expert. 1: the two assignments are as different as unrelated ones. Also reported: the
+  increase of the next-word loss.
+- Reference from a dense run: it has no experts, so its word-position vectors are taken at the input of the FFN
+  of block 1 and of block 2 (the vector a router reads when the MoE sits there), grouped into 8 clusters with
+  k-means on the own-image run, and the cluster plays the expert. `r` is computed in the same way. Compare a
+  `block1_*` run with `k-means block1` and a `block2_*` run with `k-means block2`.
 
-**B. Occlusion** (`occlusion`): own image | a mentioned object covered | the same boxes moved off the object.
+**Same text, different image** (computed in `swap` from the own-image run): the captions that begin with "a"
+followed by a word that names a COCO object which is also marked in the image ("a dog ...").
+- At word position 1 of these captions the text read so far is exactly `<bos> a`, and the position predicts
+  the object word. The text is the same in all of them, so a different expert can only come from the image.
+- `A = I(E; C) / H(C)`, with `E` the expert at that position and `C` the group of the object (the 12 COCO
+  supercategories). 0: the expert says nothing about the group. 1: the expert identifies the group.
+- Reference: the same number with `C` shuffled across the captions (1,000 times; mean and 95% point). `A` is
+  also given without the group person, which holds most of the positions. The summary has the table of
+  expert x object group for every run.
+
+**Occlusion** (`occlusion`): own image | a mentioned object covered | the same boxes moved off the object.
 - Data: every (image, object class) pair where a caption mentions the class (`objects.py`) and COCO marks it in
   the image. All bounding boxes of the class are covered with gray on the 224 x 224 image before the encoder,
   and the encoder is run again (needs the val2017 images in `--coco`).
 - A pair is kept when the boxes cover at most 1/3 of the image (`--max-area`) and can be shifted together to a
   place inside the image where they do not touch the original boxes. That shifted copy is the control. On
   val2017: 8,858 pairs, 2,808 too large, 875 without a control place, 5,175 kept.
-- Measures: `d` = loss with the object covered minus loss with the own image, `c` = the same for the control;
-  for all words, for the words that name the object, and per expert (the expert chosen with the own image).
+- `d` = loss with the object covered minus loss with the own image, `c` = the same for the control; for all
+  words, for the words that name the object, and per expert (the expert chosen with the own image).
+- How far the experts lie apart in `d - c`: the range (highest minus lowest expert mean) and the standard
+  deviation over experts, weighted by their shares; experts with less than 1% of the positions are left out.
+  Reference: the same numbers with the expert labels shuffled across the word positions (1,000 times). The
+  `d - c` of a dense run over all words gives the scale.
 
 The replacement images and the features of the covered images do not depend on the model. They are computed on
 the first call and kept in `eval_cache/`, so every run is measured on the same samples. `--ckpt best|last`
-(default `best`), `--seed` (random choices: unrelated image, place of the control boxes).
+(default `best`), `--seed` (random choices: unrelated image, place of the control boxes, shuffles, k-means start).
 
 Outputs in `--out`: `<run>_swap.json`, `<run>_occlusion.json` (summary numbers) and `<run>_swap.npz`,
 `<run>_occlusion.npz` (one row per word position: token ids, expert, router probabilities and loss in the three
-runs; for occlusion also the sample's class, box area and whether the word names the object). Expert numbers
-are not comparable between runs, so per-expert results are reported per run. Dense runs can be given too: they
-have no experts, so they get the loss numbers only (how much the loss rises when the image is swapped or the
-object is covered), as a reference for the MoE runs.
+runs; for swap also the object after "a" of every caption; for occlusion also the sample's class, box area and
+whether the word names the object). Expert numbers are not comparable between runs, so per-expert results are
+reported per run. Dense runs have no experts: they get the loss numbers (how much the loss rises when the image
+is swapped or the object is covered) and the k-means reference, whose cluster of every word position is saved
+in place of the expert.
 
 ## Tests (CPU, synthetic data, no COCO needed)
 
@@ -250,5 +282,5 @@ object is covered), as a reference for the MoE runs.
 python3 smoke_test.py          # training (MoE in block 1 and 2, balance loss on and off, dense), resume, pilot
 python3 smoke_test_eval.py     # evaluation pipeline and intervention checks (uses a stub POS tagger)
 python3 smoke_test_hub.py      # push / pull with a local folder standing in for Hugging Face (no network)
-python3 smoke_test_experiments.py   # image swap and occlusion on fake COCO files, with an encoder without the DINO weights
+python3 smoke_test_experiments.py   # the experiments and their measures on fake COCO files, with an encoder without the DINO weights
 ```

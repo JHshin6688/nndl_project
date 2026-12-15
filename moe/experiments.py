@@ -1,4 +1,4 @@
-"""Experiments A (image swap) and B (occlusion) on trained MoE runs.
+"""Image swap and occlusion experiments on trained runs, with the three measures r, A and d - c.
 
 usage (from moe/):
   python3 experiments.py runs/block2_bal_s0 runs/block2_nobal_s0 --out results_ab
@@ -11,13 +11,22 @@ only the image input differs between the three runs:
   occlusion  own image | a mentioned object covered by gray boxes | the same boxes moved off the object
 The choice of replacement images and the features of the covered images do not depend on the model. They are
 computed once and kept in eval_cache/, so further runs only need the decoder.
-Dense runs (no experts) get the loss numbers only.
+
+Measures (all in <run>_swap.json / <run>_occlusion.json):
+  r      swap: share of word positions whose expert changes / the share expected for two unrelated assignments
+  A      own image only: at the position that has read exactly "<bos> a" and predicts an object word,
+         A = I(expert; object group) / H(object group), next to the same number with the groups shuffled
+  d - c  occlusion: loss increase with the object covered minus loss increase with the control, per expert,
+         and how far the experts lie apart, next to the same number with the expert labels shuffled
+Dense runs have no experts. They get the loss numbers, and for r a reference: their word-position vectors at
+the place where a router would read them are grouped into 8 clusters (k-means), and the cluster plays the expert.
 """
 import argparse, json, os, time
 import numpy as np, torch, torch.nn.functional as F
 from data import build_vocab, load_captions, BOS, EOS, PAD, UNK, MAX_WORDS
 import evalkit as K
 from evalkit import N_EXP, clean
+from model import N_IMG
 from objects import find_mentions, content_words
 
 SIZE = 224  # side of the squashed image that the encoder sees (prepare_features.py)
@@ -49,20 +58,27 @@ class Val:
 
 
 @torch.no_grad()
-def collect(model, feats_per_run, t, device):
+def collect(model, feats_per_run, t, device, hidden=False):
     """The same captions with several image inputs. Arrays over the valid word positions of the batch:
     row, pos, input_id, target_id, expert [P, R], probs [P, R, N_EXP], loss [P, R] (R = number of runs).
-    Position p has word p-1 as input (<bos> at p = 0) and word p as target. A dense model has no expert / probs."""
+    Position p has word p-1 as input (<bos> at p = 0) and word p as target. A dense model has no expert / probs.
+    hidden=True (dense models): also "hidden" [P, R, 2, d], the input of the FFN of block 1 and of block 2 at the
+    word positions. This is the vector that the router reads when the MoE sits in that block."""
     inp, tgt = t[:, :-1].to(device), t[:, 1:].to(device)
     valid = tgt != PAD
-    E, P, L = [], [], []
+    E, P, L, H = [], [], [], []
+    taps = [blk.n2.register_forward_hook(lambda _m, _i, out: H[-1].append(out[:, N_IMG:][valid].to(torch.float16).cpu()))
+            for blk in model.blocks[:2]] if hidden else []
     for f in feats_per_run:
+        H.append([])
         with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
             logits = model(f.to(device).float(), inp)
         nll = F.cross_entropy(logits.float().flatten(0, 1), tgt.flatten(), ignore_index=PAD, reduction="none").view_as(tgt)
         L.append(nll[valid])
         if model.moe is not None:
             E.append(model.moe.route[valid]); P.append(model.moe.probs[valid])
+    for tap in taps:
+        tap.remove()
     row, pos = valid.nonzero(as_tuple=True)
     out = {"row": row.cpu().numpy(), "pos": pos.cpu().numpy(),
            "input_id": inp[valid].cpu().numpy(), "target_id": tgt[valid].cpu().numpy(),
@@ -70,6 +86,8 @@ def collect(model, feats_per_run, t, device):
     if E:
         out["expert"] = torch.stack(E, 1).cpu().numpy().astype(np.uint8)
         out["probs"] = torch.stack(P, 1).float().cpu().numpy().astype(np.float16)
+    if hidden:
+        out["hidden"] = torch.stack([torch.stack(h, 1) for h in H], 1).numpy()
     return out
 
 
@@ -80,7 +98,105 @@ def change_stats(expert, other):
     u = np.bincount(expert[:, 0], minlength=N_EXP) / len(expert)
     v = np.bincount(expert[:, other], minlength=N_EXP) / len(expert)
     rate, chance = float((expert[:, 0] != expert[:, other]).mean()), float(1.0 - (u * v).sum())
-    return {"change_rate": rate, "chance_rate": chance, "relative": rate / chance if chance > 0 else None}
+    return {"change_rate": rate, "chance_rate": chance, "r": rate / chance if chance > 0 else None}
+
+
+# ================================================================ reference for r: k-means on a dense model
+def nearest(x, centers, chunk=65536):
+    """Index of the nearest center for every row of x (numpy [n, d])."""
+    return torch.cat([torch.cdist(torch.from_numpy(x[s:s + chunk]).to(centers), centers).argmin(1)
+                      for s in range(0, len(x), chunk)]).cpu().numpy()
+
+
+def kmeans(x, k, seed, device, restarts=4, steps=100):
+    """Plain k-means: k-means++ start, Lloyd steps until no point moves, the best of `restarts` by the summed
+    squared distance to the centers. x: numpy [n, d]. Returns the centers [k, d] (float32 tensor on `device`)."""
+    X = torch.from_numpy(x).to(device, torch.float32)
+    gen = torch.Generator().manual_seed(seed)
+    best, best_cost = None, None
+    for _ in range(restarts):
+        c = X[torch.randint(len(X), (1,), generator=gen).to(device)]
+        for _ in range(k - 1):  # next start: a point drawn with probability ~ squared distance to the nearest start
+            d2 = torch.cdist(X, c).min(1).values.double().square().cpu()
+            c = torch.cat([c, X[torch.multinomial(d2 + 1e-12, 1, generator=gen).to(device)]])
+        lab = None
+        for _ in range(steps):
+            dist = torch.cdist(X, c)
+            new = dist.argmin(1)
+            if lab is not None and bool((new == lab).all()):
+                break
+            lab = new
+            n = torch.bincount(lab, minlength=k)
+            c = torch.zeros_like(c).index_add_(0, lab, X) / n.clamp(min=1).unsqueeze(1)
+            if bool((n == 0).any()):  # an empty cluster restarts at the points farthest from their center
+                far = dist.min(1).values.topk(int((n == 0).sum())).indices
+                c[n == 0] = X[far]
+        cost = float(torch.cdist(X, c).min(1).values.square().sum())
+        if best_cost is None or cost < best_cost:
+            best, best_cost = c, cost
+    return best
+
+
+def cluster_reference(hidden, seed, device):
+    """hidden [P, R, 2, d] of a dense model. For block 1 and block 2: 8 clusters fitted on the own-image run
+    (run 0), then every run assigned to its nearest center. Returns {"block1": labels [P, R], "block2": ...}."""
+    out = {}
+    for b in range(hidden.shape[2]):
+        centers = kmeans(np.ascontiguousarray(hidden[:, 0, b]), N_EXP, seed, device)
+        out[f"block{b + 1}"] = np.stack([nearest(np.ascontiguousarray(hidden[:, k, b]), centers)
+                                         for k in range(hidden.shape[1])], 1).astype(np.uint8)
+    return out
+
+
+# ================================================================ A: same text, different image
+def object_after_a(coco, val, items):
+    """The captions that begin with "a" + a word that names an object which COCO also marks in the image.
+    At word position 1 of such a caption the text read so far is exactly "<bos> a", the same in all of them,
+    and the position predicts the object word. ("an" is left out: it already narrows down the next word.)
+    Returns arrays over items: the object's class and its group (COCO supercategory), "" where the caption does
+    not qualify."""
+    inst = json.load(open(f"{coco}/annotations/instances_val2017.json"))
+    group = {c["name"]: c.get("supercategory", c["name"]) for c in inst["categories"]}
+    name_of = {c["id"]: c["name"] for c in inst["categories"]}
+    present = {}
+    for a in inst["annotations"]:
+        present.setdefault(a["image_id"], set()).add(name_of[a["category_id"]])
+    cls, grp = [], []
+    for i, j in items:
+        ws = val.words[i][j][:MAX_WORDS]
+        name = ""
+        if len(ws) > 1 and ws[0] == "a":
+            name = next((n for n, idx in find_mentions(ws).items() if 1 in idx and n in present.get(val.ids[i], ())), "")
+        cls.append(name); grp.append(group.get(name, ""))
+    return np.array(cls), np.array(grp)
+
+
+def alignment(expert, group, rng, shuffles=1000):
+    """A = I(E; C) / H(C): the share of the information about the object group C that the expert choice E carries
+    (0 = none, 1 = the expert identifies the group). The plug-in estimate is above 0 even for unrelated labels,
+    so the same number is computed with C shuffled across captions."""
+    names, c = np.unique(group, return_inverse=True)
+    if len(names) < 2:
+        return {"n": int(len(c)), "A": None}
+    mi, _, hc = K.mi_pair(expert, c, N_EXP, len(names))
+    sh = np.array([K.mutual_info(K.joint(expert, rng.permutation(c), N_EXP, len(names))) for _ in range(shuffles)]) / hc
+    return {"n": int(len(c)), "A": mi / hc, "shuffled_mean": float(sh.mean()), "shuffled_p95": float(np.quantile(sh, 0.95)),
+            "shuffled_max": float(sh.max()), "H_group_bits": hc / np.log(2)}
+
+
+def after_a_stats(pos, item_group, seed):
+    """The numbers of A from the own-image run. pos: the per-position arrays of run_swap."""
+    m = (pos["pos"] == 1) & (item_group[pos["item"]] != "")
+    g = item_group[pos["item"][m]]
+    names, counts = np.unique(g, return_counts=True)
+    out = {"n_positions": int(m.sum()), "groups": {str(n): int(k) for n, k in zip(names, counts)}}
+    if "expert" in pos and m.any():
+        e, rng = pos["expert"][m, 0], np.random.default_rng(seed)
+        out["all"] = alignment(e, g, rng)
+        out["without_person"] = alignment(e[g != "person"], g[g != "person"], rng)
+        # rows: object group, columns: expert; share of the group's positions that the expert handles
+        out["expert_share_by_group"] = {str(n): np.bincount(e[g == n], minlength=N_EXP) / (g == n).sum() for n in names}
+    return out
 
 
 # ================================================================ Experiment A: image swap
@@ -152,18 +268,23 @@ def swap_pairs(val, items, seed, cache):
     return pick
 
 
-def run_swap(model, val, items, pick, device, bs):
+def run_swap(model, val, items, pick, after_a, device, bs, seed):
     parts = []
     for s in range(0, len(items), bs):
         part, sl = items[s:s + bs], slice(s, s + bs)
         t = val.tokens([val.words[i][j] for i, j in part])
-        p = collect(model, [val.get([i for i, _ in part]), val.get(pick["similar"][sl]), val.get(pick["unrelated"][sl])], t, device)
+        p = collect(model, [val.get([i for i, _ in part]), val.get(pick["similar"][sl]), val.get(pick["unrelated"][sl])], t, device,
+                    hidden=model.moe is None)
         p["item"] = p.pop("row") + s
         parts.append(p)
     pos = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    del parts
+    clusters = cluster_reference(pos.pop("hidden"), seed, device) if "hidden" in pos else {}
+    pos.update({f"cluster_{b}": lab for b, lab in clusters.items()})
     ids = np.asarray(val.ids)
     arrays = {"runs": np.array(SWAP_RUNS), "item_image_id": ids[[i for i, _ in items]],
               "item_caption": np.array([j for _, j in items]),
+              "item_object_after_a": after_a[0], "item_object_group_after_a": after_a[1],
               "item_similar_image_id": ids[pick["similar"]], "item_unrelated_image_id": ids[pick["unrelated"]],
               "item_similar_jaccard": pick["similar_jaccard"], "item_similar_overlap": pick["similar_overlap"],
               "item_unrelated_overlap": pick["unrelated_overlap"], "item_n_content": pick["n_content"],
@@ -171,7 +292,7 @@ def run_swap(model, val, items, pick, device, bs):
     expert, loss = pos.get("expert"), pos["loss"]  # expert is None for a dense model
     summary = {"n_captions": len(items), "n_word_positions": int(len(loss)),
                "loss": {r: float(loss[:, k].mean()) for k, r in enumerate(SWAP_RUNS)},
-               "similar": {}, "unrelated": {},
+               "similar": {}, "unrelated": {}, "after_a": after_a_stats(pos, after_a[1], seed),
                "similar_jaccard_mean": float(pick["similar_jaccard"].mean()),
                "shared_words_mean": {"similar": float(pick["similar_overlap"].mean()),
                                      "unrelated": float(pick["unrelated_overlap"].mean()),
@@ -185,6 +306,9 @@ def run_swap(model, val, items, pick, device, bs):
                                               for k, r in enumerate(SWAP_RUNS) if k > 0}
     for k, r in enumerate(SWAP_RUNS[1:], 1):
         summary[r]["loss_increase"] = summary["loss"][r] - summary["loss"]["original"]
+    if clusters:  # dense model: the clusters play the experts
+        summary["kmeans"] = {b: {"usage": np.bincount(lab[:, 0], minlength=N_EXP) / len(lab),
+                                 "similar": change_stats(lab, 1), "unrelated": change_stats(lab, 2)} for b, lab in clusters.items()}
     return arrays, summary
 
 
@@ -311,7 +435,29 @@ def occlusion_features(coco, val, max_area, seed, cache, device, pretrained=True
     return meta, np.load(f"{tag}_object.npy", mmap_mode="r"), np.load(f"{tag}_control.npy", mmap_mode="r")
 
 
-def run_occlusion(model, val, meta, f_obj, f_ctl, device, bs):
+def expert_spread(v, expert, rng, shuffles=1000, min_share=0.01):
+    """How far the experts lie apart in the mean of v over their word positions: range = highest - lowest mean,
+    std = standard deviation of the means weighted by the experts' shares. Experts with less than `min_share`
+    of the positions are left out. The same two numbers are computed with the expert labels shuffled across the
+    positions (every expert keeps its number of positions): what remains then is noise."""
+    n = np.bincount(expert, minlength=N_EXP)
+    keep = n >= max(1.0, min_share * len(expert))
+
+    def spread(lab):
+        m = np.bincount(lab, weights=v, minlength=N_EXP)[keep] / n[keep]
+        w = n[keep] / n[keep].sum()
+        return m.max() - m.min(), np.sqrt((w * (m - (w * m).sum()) ** 2).sum())
+
+    if keep.sum() < 2:
+        return {"n_experts": int(keep.sum()), "range": None, "std": None}
+    sh = np.array([spread(rng.permutation(expert)) for _ in range(shuffles)])
+    rg, sd = spread(expert)
+    return {"n_experts": int(keep.sum()), "range": float(rg), "std": float(sd),
+            "shuffled_range_mean": float(sh[:, 0].mean()), "shuffled_range_p95": float(np.quantile(sh[:, 0], 0.95)),
+            "shuffled_std_mean": float(sh[:, 1].mean()), "shuffled_std_p95": float(np.quantile(sh[:, 1], 0.95))}
+
+
+def run_occlusion(model, val, meta, f_obj, f_ctl, device, bs, seed):
     """d = loss(object covered) - loss(original), c = loss(control) - loss(original), per word position."""
     samples = meta["samples"]
     rows = [(k, j, idx) for k, s in enumerate(samples) for j, idx in s["captions"]]  # one row per (sample, caption)
@@ -342,7 +488,7 @@ def run_occlusion(model, val, meta, f_obj, f_ctl, device, bs):
     summary = {"samples": meta["counts"], "n_captions": len(rows), "n_word_positions": int(len(loss)),
                "stored_vs_fresh_feature_max_abs_diff": meta["stored_vs_fresh_feature_max_abs_diff"],
                "loss": {r: float(loss[:, k].mean()) for k, r in enumerate(OCC_RUNS)},
-               "d_object_mean": float(d.mean()), "c_control_mean": float(c.mean()),
+               "d_object_mean": float(d.mean()), "c_control_mean": float(c.mean()), "d_minus_c_mean": float((d - c).mean()),
                "target_is_object_word": {"n": int(tm.sum()), "d_object": mean(d, tm), "c_control": mean(c, tm)},
                "other_positions": {"n": int((~tm).sum()), "d_object": mean(d, ~tm), "c_control": mean(c, ~tm)}}
     if expert is not None:
@@ -350,8 +496,13 @@ def run_occlusion(model, val, meta, f_obj, f_ctl, device, bs):
         for e in range(N_EXP):  # the expert chosen with the untouched image
             m = expert[:, 0] == e
             per_expert.append({"expert": e, "n": int(m.sum()), "share": float(m.mean()), "d_object": mean(d, m), "c_control": mean(c, m),
-                               "d_object_at_object_words": mean(d, m & tm), "c_control_at_object_words": mean(c, m & tm)})
+                               "d_minus_c": mean(d - c, m), "n_object_words": int((m & tm).sum()),
+                               "d_object_at_object_words": mean(d, m & tm), "c_control_at_object_words": mean(c, m & tm),
+                               "d_minus_c_at_object_words": mean(d - c, m & tm)})
         summary["per_expert"] = per_expert
+        rng = np.random.default_rng(seed)
+        summary["d_minus_c_between_experts"] = {"all_words": expert_spread(d - c, expert[:, 0], rng),
+                                                "object_words": expert_spread((d - c)[tm], expert[tm, 0], rng)}
         summary["routing_change"] = {"object": change_stats(expert, 1), "control": change_stats(expert, 2)}
     return arrays, summary
 
@@ -368,7 +519,8 @@ def main():
     ap.add_argument("--captions-per-image", type=int, default=5)
     ap.add_argument("--max-area", type=float, default=1 / 3, help="occlusion: the covered boxes may take at most this share of the image")
     ap.add_argument("--batch", type=int, default=250)
-    ap.add_argument("--seed", type=int, default=0, help="seed of the random choices (unrelated image, place of the control boxes)")
+    ap.add_argument("--seed", type=int, default=0,
+                    help="seed of the random choices (unrelated image, place of the control boxes, shuffles, k-means start)")
     ap.add_argument("--cache", default="eval_cache")
     ap.add_argument("--random-encoder", action="store_true", help="tests only: encoder without the DINO weights")
     a = ap.parse_args()
@@ -380,14 +532,15 @@ def main():
     items = [(i, j) for i, per in enumerate(val.words) for j in range(len(per))]
     print("val images:", len(val.ids), "| captions:", len(items), flush=True)
     pick = swap_pairs(val, items, a.seed, a.cache) if "swap" in parts else None
+    after_a = object_after_a(a.coco, val, items) if "swap" in parts else None
     occ = occlusion_features(a.coco, val, a.max_area, a.seed, a.cache, device, not a.random_encoder) if "occlusion" in parts else None
 
     for run_dir in a.runs:
         name, t0 = os.path.basename(os.path.normpath(run_dir)), time.time()
         model, targs = K.load_model(run_dir, len(vocab), device, a.ckpt)
         for part in parts:
-            arrays, summary = run_swap(model, val, items, pick, device, a.batch) if part == "swap" else \
-                run_occlusion(model, val, *occ, device, a.batch)
+            arrays, summary = run_swap(model, val, items, pick, after_a, device, a.batch, a.seed) if part == "swap" else \
+                run_occlusion(model, val, *occ, device, a.batch, a.seed)
             np.savez_compressed(f"{a.out}/{name}_{part}.npz", vocab=np.array(vocab), **arrays)
             json.dump(clean({"run": run_dir, "args": targs, "ckpt": a.ckpt, **summary}), open(f"{a.out}/{name}_{part}.json", "w"), indent=1)
         print(f"{name}: done in {(time.time() - t0) / 60:.1f} min", flush=True)
