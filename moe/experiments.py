@@ -15,9 +15,11 @@ computed once and kept in eval_cache/, so further runs only need the decoder.
 Measures (all in <run>_swap.json / <run>_occlusion.json):
   r      swap: share of word positions whose expert changes / the share expected for two unrelated assignments
   A      own image only: at the position that has read exactly "<bos> a" and predicts an object word,
-         A = I(expert; object group) / H(object group), next to the same number with the groups shuffled
-  d - c  occlusion: loss increase with the object covered minus loss increase with the control, per expert,
-         and how far the experts lie apart, next to the same number with the expert labels shuffled
+         A = I(expert; object group) / H(object group), next to the same number with the experts shuffled
+         across images
+  d - c  occlusion: loss increase with the object covered minus loss increase with the control, per expert
+         (with a standard error over images), and how far the experts lie apart, next to the same number with
+         the expert labels shuffled
 Dense runs have no experts. They get the loss numbers, and for r a reference: their word-position vectors at
 the place where a router would read them are grouped into 8 clusters (k-means), and the cluster plays the expert.
 """
@@ -171,29 +173,34 @@ def object_after_a(coco, val, items):
     return np.array(cls), np.array(grp)
 
 
-def alignment(expert, group, rng, shuffles=1000):
+def alignment(expert, group, image, rng, shuffles=1000):
     """A = I(E; C) / H(C): the share of the information about the object group C that the expert choice E carries
     (0 = none, 1 = the expert identifies the group). The plug-in estimate is above 0 even for unrelated labels,
-    so the same number is computed with C shuffled across captions."""
+    so the same number is computed with the link between image and expert broken. The captions of one image
+    give the same input at this position (same image, same text), so they are not separate observations: the
+    experts are shuffled across images, and all positions of an image keep one expert."""
     names, c = np.unique(group, return_inverse=True)
+    imgs, first, inv = np.unique(image, return_index=True, return_inverse=True)
     if len(names) < 2:
-        return {"n": int(len(c)), "A": None}
+        return {"n": int(len(c)), "n_images": int(len(imgs)), "A": None}
     mi, _, hc = K.mi_pair(expert, c, N_EXP, len(names))
-    sh = np.array([K.mutual_info(K.joint(expert, rng.permutation(c), N_EXP, len(names))) for _ in range(shuffles)]) / hc
-    return {"n": int(len(c)), "A": mi / hc, "shuffled_mean": float(sh.mean()), "shuffled_p95": float(np.quantile(sh, 0.95)),
-            "shuffled_max": float(sh.max()), "H_group_bits": hc / np.log(2)}
+    per_image = expert[first]
+    sh = np.array([K.mutual_info(K.joint(per_image[rng.permutation(len(imgs))][inv], c, N_EXP, len(names)))
+                   for _ in range(shuffles)]) / hc
+    return {"n": int(len(c)), "n_images": int(len(imgs)), "A": mi / hc, "shuffled_mean": float(sh.mean()),
+            "shuffled_p95": float(np.quantile(sh, 0.95)), "shuffled_max": float(sh.max()), "H_group_bits": hc / np.log(2)}
 
 
-def after_a_stats(pos, item_group, seed):
+def after_a_stats(pos, item_group, item_image, seed):
     """The numbers of A from the own-image run. pos: the per-position arrays of run_swap."""
     m = (pos["pos"] == 1) & (item_group[pos["item"]] != "")
-    g = item_group[pos["item"][m]]
+    g, img = item_group[pos["item"][m]], item_image[pos["item"][m]]
     names, counts = np.unique(g, return_counts=True)
-    out = {"n_positions": int(m.sum()), "groups": {str(n): int(k) for n, k in zip(names, counts)}}
+    out = {"n_positions": int(m.sum()), "n_images": int(len(np.unique(img))), "groups": {str(n): int(k) for n, k in zip(names, counts)}}
     if "expert" in pos and m.any():
         e, rng = pos["expert"][m, 0], np.random.default_rng(seed)
-        out["all"] = alignment(e, g, rng)
-        out["without_person"] = alignment(e[g != "person"], g[g != "person"], rng)
+        out["all"] = alignment(e, g, img, rng)
+        out["without_person"] = alignment(e[g != "person"], g[g != "person"], img[g != "person"], rng)
         # rows: object group, columns: expert; share of the group's positions that the expert handles
         out["expert_share_by_group"] = {str(n): np.bincount(e[g == n], minlength=N_EXP) / (g == n).sum() for n in names}
     return out
@@ -292,7 +299,7 @@ def run_swap(model, val, items, pick, after_a, device, bs, seed):
     expert, loss = pos.get("expert"), pos["loss"]  # expert is None for a dense model
     summary = {"n_captions": len(items), "n_word_positions": int(len(loss)),
                "loss": {r: float(loss[:, k].mean()) for k, r in enumerate(SWAP_RUNS)},
-               "similar": {}, "unrelated": {}, "after_a": after_a_stats(pos, after_a[1], seed),
+               "similar": {}, "unrelated": {}, "after_a": after_a_stats(pos, after_a[1], np.array([i for i, _ in items]), seed),
                "similar_jaccard_mean": float(pick["similar_jaccard"].mean()),
                "shared_words_mean": {"similar": float(pick["similar_overlap"].mean()),
                                      "unrelated": float(pick["unrelated_overlap"].mean()),
@@ -435,11 +442,14 @@ def occlusion_features(coco, val, max_area, seed, cache, device, pretrained=True
     return meta, np.load(f"{tag}_object.npy", mmap_mode="r"), np.load(f"{tag}_control.npy", mmap_mode="r")
 
 
-def expert_spread(v, expert, rng, shuffles=1000, min_share=0.01):
+def expert_spread(v, expert, image, rng, shuffles=1000, min_share=0.01):
     """How far the experts lie apart in the mean of v over their word positions: range = highest - lowest mean,
     std = standard deviation of the means weighted by the experts' shares. Experts with less than `min_share`
-    of the positions are left out. The same two numbers are computed with the expert labels shuffled across the
-    positions (every expert keeps its number of positions): what remains then is noise."""
+    of the positions are left out. Two views of the noise:
+      se, range_ci95  the images are drawn again with replacement (all word positions of an image stay together):
+                      standard error of every expert's mean, and the 2.5% - 97.5% interval of the range
+      shuffled_*      the expert labels are shuffled across the positions (every expert keeps its number of
+                      positions). Positions of one image are related, so this is a lower bound of the noise."""
     n = np.bincount(expert, minlength=N_EXP)
     keep = n >= max(1.0, min_share * len(expert))
 
@@ -452,7 +462,16 @@ def expert_spread(v, expert, rng, shuffles=1000, min_share=0.01):
         return {"n_experts": int(keep.sum()), "range": None, "std": None}
     sh = np.array([spread(rng.permutation(expert)) for _ in range(shuffles)])
     rg, sd = spread(expert)
-    return {"n_experts": int(keep.sum()), "range": float(rg), "std": float(sd),
+    imgs, inv = np.unique(image, return_inverse=True)  # per image: sum of v and number of positions of every expert
+    tot, cnt = np.zeros((len(imgs), N_EXP)), np.zeros((len(imgs), N_EXP))
+    np.add.at(tot, (inv, expert), v); np.add.at(cnt, (inv, expert), 1.0)
+    draw = rng.multinomial(len(imgs), np.full(len(imgs), 1.0 / len(imgs)), size=shuffles).astype(np.float64)
+    means = (draw @ tot)[:, keep] / np.maximum((draw @ cnt)[:, keep], 1.0)
+    se = np.full(N_EXP, np.nan)
+    se[keep] = means.std(0)
+    lo, hi = np.quantile(means.max(1) - means.min(1), [0.025, 0.975])
+    return {"n_experts": int(keep.sum()), "n_images": int(len(imgs)), "range": float(rg), "range_ci95": [float(lo), float(hi)],
+            "std": float(sd), "se": se,
             "shuffled_range_mean": float(sh[:, 0].mean()), "shuffled_range_p95": float(np.quantile(sh[:, 0], 0.95)),
             "shuffled_std_mean": float(sh[:, 1].mean()), "shuffled_std_p95": float(np.quantile(sh[:, 1], 0.95))}
 
@@ -500,9 +519,13 @@ def run_occlusion(model, val, meta, f_obj, f_ctl, device, bs, seed):
                                "d_object_at_object_words": mean(d, m & tm), "c_control_at_object_words": mean(c, m & tm),
                                "d_minus_c_at_object_words": mean(d - c, m & tm)})
         summary["per_expert"] = per_expert
-        rng = np.random.default_rng(seed)
-        summary["d_minus_c_between_experts"] = {"all_words": expert_spread(d - c, expert[:, 0], rng),
-                                                "object_words": expert_spread((d - c)[tm], expert[tm, 0], rng)}
+        rng, img = np.random.default_rng(seed), np.array([s["image"] for s in samples])[pos["sample"]]
+        between = {"all_words": expert_spread(d - c, expert[:, 0], img, rng),
+                   "object_words": expert_spread((d - c)[tm], expert[tm, 0], img[tm], rng)}
+        for e in per_expert:  # standard error over images; None for experts left out of the spread
+            e["d_minus_c_se"] = between["all_words"].get("se", [None] * N_EXP)[e["expert"]]
+            e["d_minus_c_at_object_words_se"] = between["object_words"].get("se", [None] * N_EXP)[e["expert"]]
+        summary["d_minus_c_between_experts"] = between
         summary["routing_change"] = {"object": change_stats(expert, 1), "control": change_stats(expert, 2)}
     return arrays, summary
 

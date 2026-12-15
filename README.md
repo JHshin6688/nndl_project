@@ -222,8 +222,8 @@ python3 summarize_ab.py results_ab                                              
 | Measure | Part | What it says | 0 means | Reference |
 |---|---|---|---|---|
 | `r` | `swap` | How much the image decides which expert handles a word | the text alone decides | dense model + k-means |
-| `A` | `swap` (own image) | Whether the expert follows the object in the image when the text is the same | the expert says nothing about the object | object groups shuffled |
-| `d - c` per expert | `occlusion` | Whether the words that need the image are handled by particular experts | covering the object costs no more than the control | expert labels shuffled |
+| `A` | `swap` (own image) | Whether the expert follows the object in the image when the text is the same | the expert says nothing about the object | experts shuffled across images |
+| `d - c` per expert | `occlusion` | Whether the words that need the image are handled by particular experts | covering the object costs no more than the control | standard error over images; expert labels shuffled |
 
 **Image swap** (`swap`): own image | an image with a similar caption | an unrelated image.
 - Data: all 5,000 val2017 images, the first 5 captions of each (`--captions-per-image`). Image features come
@@ -246,9 +246,11 @@ followed by a word that names a COCO object which is also marked in the image ("
   the object word. The text is the same in all of them, so a different expert can only come from the image.
 - `A = I(E; C) / H(C)`, with `E` the expert at that position and `C` the group of the object (the 12 COCO
   supercategories). 0: the expert says nothing about the group. 1: the expert identifies the group.
-- Reference: the same number with `C` shuffled across the captions (1,000 times; mean and 95% point). `A` is
-  also given without the group person, which holds most of the positions. The summary has the table of
-  expert x object group for every run.
+- Reference: the same number with the experts shuffled across images (1,000 times; mean and 95% point). The
+  captions of one image give the same input at this position, so they are not separate observations: the
+  number of images is what counts (on val2017: 7,518 positions on 3,043 images). `A` is also given without the
+  group person, which holds most of the positions. The summary has the table of expert x object group for
+  every run.
 
 **Occlusion** (`occlusion`): own image | a mentioned object covered | the same boxes moved off the object.
 - Data: every (image, object class) pair where a caption mentions the class (`objects.py`) and COCO marks it in
@@ -261,8 +263,10 @@ followed by a word that names a COCO object which is also marked in the image ("
   words, for the words that name the object, and per expert (the expert chosen with the own image).
 - How far the experts lie apart in `d - c`: the range (highest minus lowest expert mean) and the standard
   deviation over experts, weighted by their shares; experts with less than 1% of the positions are left out.
-  Reference: the same numbers with the expert labels shuffled across the word positions (1,000 times). The
-  `d - c` of a dense run over all words gives the scale.
+- Noise: every expert's `d - c` has a standard error, and the range a 2.5% - 97.5% interval, from drawing the
+  images again with replacement (1,000 times; the word positions of an image stay together). Reference: the
+  range with the expert labels shuffled across the word positions (1,000 times); positions of one image are
+  related, so this is a lower bound of the noise. The `d - c` of a dense run over all words gives the scale.
 
 The replacement images and the features of the covered images do not depend on the model. They are computed on
 the first call and kept in `eval_cache/`, so every run is measured on the same samples. `--ckpt best|last`

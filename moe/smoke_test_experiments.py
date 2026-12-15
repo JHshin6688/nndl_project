@@ -26,12 +26,18 @@ words = [[tokenize(t)] for t in ["a dog on the grass", "a dog runs on grass", "a
 pick = X.choose_swaps(words, [(0, 0), (2, 0)], seed=0)
 assert pick["similar"][0] == 1 and pick["similar_overlap"][0] == 2 and pick["unrelated"][0] in (2, 3) and pick["unrelated_overlap"][0] == 0
 # the measures on labels with a known answer
-e = rng.integers(0, 8, 4000)
-A = X.alignment(e, np.array(["person", "animal", "vehicle", "food"])[e % 4], rng, shuffles=50)
+e, img = rng.integers(0, 8, 4000), np.arange(4000)
+A = X.alignment(e, np.array(["person", "animal", "vehicle", "food"])[e % 4], img, rng, shuffles=50)
 assert abs(A["A"] - 1) < 1e-9 and A["shuffled_p95"] < 0.02  # the expert fixes the group
-assert X.alignment(e, np.array(["person", "animal"])[rng.integers(0, 2, 4000)], rng, shuffles=50)["A"] < 0.02
-sp = X.expert_spread(e + rng.normal(0, 1, 4000), e, rng, shuffles=50)  # expert i has mean i
+assert X.alignment(e, np.array(["person", "animal"])[rng.integers(0, 2, 4000)], img, rng, shuffles=50)["A"] < 0.02
+# 5 captions of an image share the expert and the group, but expert and group are unrelated across images:
+# A is above 0 by the repetition alone, and the shuffle across images shows the same level
+e5, g5 = np.repeat(rng.integers(0, 8, 300), 5), np.repeat(np.array(["person", "animal", "vehicle"])[rng.integers(0, 3, 300)], 5)
+A = X.alignment(e5, g5, np.repeat(np.arange(300), 5), rng, shuffles=200)
+assert A["n_images"] == 300 and A["shuffled_mean"] > 0.01 and A["A"] < A["shuffled_max"]
+sp = X.expert_spread(e + rng.normal(0, 1, 4000), e, img, rng, shuffles=50)  # expert i has mean i
 assert abs(sp["range"] - 7) < 0.3 and sp["shuffled_range_p95"] < 1 and sp["n_experts"] == 8
+assert sp["range_ci95"][0] < sp["range"] < sp["range_ci95"][1] and all(0.02 < v < 0.1 for v in sp["se"])
 blobs = np.concatenate([rng.normal(10 * k, 1, (60, 5)) for k in range(8)]).astype(np.float16)
 lab = X.nearest(blobs, X.kmeans(blobs, 8, 0, torch.device("cpu")))
 assert len(set(lab)) == 8 and all(len(set(lab[60 * k:60 * k + 60])) == 1 for k in range(8))
@@ -78,11 +84,11 @@ assert 0 <= s["similar"]["change_rate"] <= 1 and s["shared_words_mean"]["unrelat
 # every fake caption is "a <object word> ...", so position 1 of every caption has read "<bos> a"
 a = s["after_a"]
 assert a["n_positions"] == 5 * N and a["groups"] == {"animal": 100, "person": 50, "vehicle": 50} and (z["item_object_group_after_a"] != "").all()
-assert 0 <= a["all"]["A"] <= 1 and a["without_person"]["n"] == 150 and "shuffled_mean" in a["all"]
+assert 0 <= a["all"]["A"] <= 1 and a["without_person"]["n"] == 150 and "shuffled_mean" in a["all"] and a["all"]["n_images"] == N
 assert all(abs(sum(v) - 1) < 1e-6 and len(v) == 8 for v in a["expert_share_by_group"].values())
 o, z = json.load(open(f"{d}/results_ab/moe_s0_occlusion.json")), np.load(f"{d}/results_ab/moe_s0_occlusion.npz")
 assert o["samples"]["kept"] == N == len(z["sample_image_id"]) and len(o["per_expert"]) == 8
-assert set(o["d_minus_c_between_experts"]) == {"all_words", "object_words"} and "d_minus_c" in o["per_expert"][0]
+assert set(o["d_minus_c_between_experts"]) == {"all_words", "object_words"} and "d_minus_c_se" in o["per_expert"][0]
 assert z["pos_target_is_mention"].sum() == o["n_captions"] and z["pos_loss"].shape == (o["n_word_positions"], 3)
 # the word that names the object is word 1 of every fake caption: target of position 1, input of position 2
 assert (z["pos_pos"][z["pos_target_is_mention"]] == 1).all() and (z["pos_pos"][z["pos_input_is_mention"]] == 2).all()

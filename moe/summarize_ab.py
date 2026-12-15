@@ -19,9 +19,12 @@ runs["kmeans"] = {f"{split(name)[0]} k-means {b}{split(name)[1]}": k
 
 def g(r, *path):
     for p in path:
-        if r is None or p not in r:
+        if isinstance(p, int):  # index into a list
+            r = r[p] if isinstance(r, list) and len(r) > p else None
+        else:
+            r = r[p] if isinstance(r, dict) and p in r else None
+        if r is None:
             return None
-        r = r[p]
     return r
 
 
@@ -36,11 +39,11 @@ def cell(rs, *path):
 
 change = [("similar: changed", ("similar", "change_rate")), ("chance", ("similar", "chance_rate")), ("r", ("similar", "r")),
           ("unrelated: changed", ("unrelated", "change_rate")), ("chance", ("unrelated", "chance_rate")), ("r", ("unrelated", "r"))]
-between = lambda words: [(c, ("d_minus_c_between_experts", words, k)) for c, k in
-                         [("range", "range"), ("shuffled", "shuffled_range_mean"), ("shuffled 95%", "shuffled_range_p95"),
-                          ("std", "std"), ("shuffled", "shuffled_std_mean"), ("shuffled 95%", "shuffled_std_p95")]]
+between = lambda words: [(c, ("d_minus_c_between_experts", words, *k)) for c, k in
+                         [("experts", ("n_experts",)), ("range", ("range",)), ("range 2.5%", ("range_ci95", 0)), ("range 97.5%", ("range_ci95", 1)),
+                          ("shuffled", ("shuffled_range_mean",)), ("shuffled 95%", ("shuffled_range_p95",)), ("std", ("std",))]]
 align = lambda key: [(c, ("after_a", key, k)) for c, k in
-                     [("positions", "n"), ("A", "A"), ("shuffled", "shuffled_mean"), ("shuffled 95%", "shuffled_p95")]]
+                     [("positions", "n"), ("images", "n_images"), ("A", "A"), ("shuffled", "shuffled_mean"), ("shuffled 95%", "shuffled_p95")]]
 tables = {
     "swap": {
         "Image swap: share of word positions whose expert changes (chance = two unrelated assignments; r = changed / chance)": change,
@@ -59,7 +62,8 @@ tables = {
              ("d - c all words", ("d_minus_c_mean",)),
              ("d object words", ("target_is_object_word", "d_object")), ("c object words", ("target_is_object_word", "c_control")),
              ("d other words", ("other_positions", "d_object")), ("c other words", ("other_positions", "c_control"))],
-        "Occlusion: how far the experts lie apart in d - c, all word positions (shuffled = expert labels shuffled)": between("all_words"),
+        "Occlusion: how far the experts lie apart in d - c, all word positions (range 2.5% / 97.5% = images drawn again; "
+        "shuffled = expert labels shuffled across positions)": between("all_words"),
         "Occlusion: how far the experts lie apart in d - c, positions that predict the object word": between("object_words"),
         "Occlusion: share of word positions whose expert changes":
             [("object: changed", ("routing_change", "object", "change_rate")), ("r", ("routing_change", "object", "r")),
@@ -81,12 +85,14 @@ for part, per_part in tables.items():
 
 # expert numbers mean different things in different runs, so the per-expert rows are not averaged over seeds
 f = lambda v: "-" if v is None else f"{v:.3f}"
-lines += ["\n### Occlusion per expert (expert chosen with the own image; rows sorted by share of word positions)\n",
+pm = lambda v, se: f(v) if v is None or se is None else f"{v:.3f}±{se:.3f}"
+lines += ["\n### Occlusion per expert (expert chosen with the own image; rows sorted by share of word positions; "
+          "± = standard error over images)\n",
           "| run | expert | share | d all | c all | d - c all | d object words | c object words | d - c object words |", "|---" * 9 + "|"]
 for name, r in runs["occlusion"].items():
     for e in sorted(r.get("per_expert", []), key=lambda e: -e["share"]):  # dense runs have no experts
-        lines.append(f"| {name} | {e['expert']} | {e['share']:.3f} | {f(e['d_object'])} | {f(e['c_control'])} | {f(e['d_minus_c'])} | "
-                     f"{f(e['d_object_at_object_words'])} | {f(e['c_control_at_object_words'])} | {f(e['d_minus_c_at_object_words'])} |")
+        lines.append(f"| {name} | {e['expert']} | {e['share']:.3f} | {f(e['d_object'])} | {f(e['c_control'])} | {pm(e['d_minus_c'], e.get('d_minus_c_se'))} | "
+                     f"{f(e['d_object_at_object_words'])} | {f(e['c_control_at_object_words'])} | {pm(e['d_minus_c_at_object_words'], e.get('d_minus_c_at_object_words_se'))} |")
 lines += ['\n### Same text "<bos> a", own image: share of each object group\'s positions that goes to each expert\n',
           "| run | object group | positions | " + " | ".join(f"E{e}" for e in range(8)) + " |", "|---" * 11 + "|"]
 for name, r in runs["swap"].items():
