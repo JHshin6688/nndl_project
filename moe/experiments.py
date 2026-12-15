@@ -11,6 +11,7 @@ only the image input differs between the three runs:
   occlusion  own image | a mentioned object covered by gray boxes | the same boxes moved off the object
 The choice of replacement images and the features of the covered images do not depend on the model. They are
 computed once and kept in eval_cache/, so further runs only need the decoder.
+Dense runs (no experts) get the loss numbers only.
 """
 import argparse, json, os, time
 import numpy as np, torch, torch.nn.functional as F
@@ -51,7 +52,7 @@ class Val:
 def collect(model, feats_per_run, t, device):
     """The same captions with several image inputs. Arrays over the valid word positions of the batch:
     row, pos, input_id, target_id, expert [P, R], probs [P, R, N_EXP], loss [P, R] (R = number of runs).
-    Position p has word p-1 as input (<bos> at p = 0) and word p as target."""
+    Position p has word p-1 as input (<bos> at p = 0) and word p as target. A dense model has no expert / probs."""
     inp, tgt = t[:, :-1].to(device), t[:, 1:].to(device)
     valid = tgt != PAD
     E, P, L = [], [], []
@@ -59,13 +60,17 @@ def collect(model, feats_per_run, t, device):
         with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == "cuda"):
             logits = model(f.to(device).float(), inp)
         nll = F.cross_entropy(logits.float().flatten(0, 1), tgt.flatten(), ignore_index=PAD, reduction="none").view_as(tgt)
-        E.append(model.moe.route[valid]); P.append(model.moe.probs[valid]); L.append(nll[valid])
+        L.append(nll[valid])
+        if model.moe is not None:
+            E.append(model.moe.route[valid]); P.append(model.moe.probs[valid])
     row, pos = valid.nonzero(as_tuple=True)
-    return {"row": row.cpu().numpy(), "pos": pos.cpu().numpy(),
-            "input_id": inp[valid].cpu().numpy(), "target_id": tgt[valid].cpu().numpy(),
-            "expert": torch.stack(E, 1).cpu().numpy().astype(np.uint8),
-            "probs": torch.stack(P, 1).float().cpu().numpy().astype(np.float16),
-            "loss": torch.stack(L, 1).cpu().numpy()}
+    out = {"row": row.cpu().numpy(), "pos": pos.cpu().numpy(),
+           "input_id": inp[valid].cpu().numpy(), "target_id": tgt[valid].cpu().numpy(),
+           "loss": torch.stack(L, 1).cpu().numpy()}
+    if E:
+        out["expert"] = torch.stack(E, 1).cpu().numpy().astype(np.uint8)
+        out["probs"] = torch.stack(P, 1).float().cpu().numpy().astype(np.float16)
+    return out
 
 
 def change_stats(expert, other):
@@ -163,19 +168,21 @@ def run_swap(model, val, items, pick, device, bs):
               "item_similar_jaccard": pick["similar_jaccard"], "item_similar_overlap": pick["similar_overlap"],
               "item_unrelated_overlap": pick["unrelated_overlap"], "item_n_content": pick["n_content"],
               **{f"pos_{k}": v for k, v in pos.items()}}
-    expert, loss = pos["expert"], pos["loss"]
-    summary = {"n_captions": len(items), "n_word_positions": int(len(expert)),
-               "usage": {r: np.bincount(expert[:, k], minlength=N_EXP) / len(expert) for k, r in enumerate(SWAP_RUNS)},
+    expert, loss = pos.get("expert"), pos["loss"]  # expert is None for a dense model
+    summary = {"n_captions": len(items), "n_word_positions": int(len(loss)),
                "loss": {r: float(loss[:, k].mean()) for k, r in enumerate(SWAP_RUNS)},
-               "similar": change_stats(expert, 1), "unrelated": change_stats(expert, 2),
+               "similar": {}, "unrelated": {},
                "similar_jaccard_mean": float(pick["similar_jaccard"].mean()),
                "shared_words_mean": {"similar": float(pick["similar_overlap"].mean()),
                                      "unrelated": float(pick["unrelated_overlap"].mean()),
-                                     "caption_content_words": float(pick["n_content"].mean())},
-               # position 0 has the <bos> input, the same token in every caption
-               "change_rate_by_position": {r: [float((expert[pos["pos"] == p, 0] != expert[pos["pos"] == p, k]).mean())
-                                               for p in range(min(12, int(pos["pos"].max()) + 1))]
-                                           for k, r in enumerate(SWAP_RUNS) if k > 0}}
+                                     "caption_content_words": float(pick["n_content"].mean())}}
+    if expert is not None:
+        summary["usage"] = {r: np.bincount(expert[:, k], minlength=N_EXP) / len(expert) for k, r in enumerate(SWAP_RUNS)}
+        summary["similar"], summary["unrelated"] = change_stats(expert, 1), change_stats(expert, 2)
+        # position 0 has the <bos> input, the same token in every caption
+        summary["change_rate_by_position"] = {r: [float((expert[pos["pos"] == p, 0] != expert[pos["pos"] == p, k]).mean())
+                                                  for p in range(min(12, int(pos["pos"].max()) + 1))]
+                                              for k, r in enumerate(SWAP_RUNS) if k > 0}
     for k, r in enumerate(SWAP_RUNS[1:], 1):
         summary[r]["loss_increase"] = summary["loss"][r] - summary["loss"]["original"]
     return arrays, summary
@@ -329,22 +336,23 @@ def run_occlusion(model, val, meta, f_obj, f_ctl, device, bs):
               "sample_n_boxes": np.array([len(s["boxes"]) for s in samples]),
               "sample_shift": np.array([s["shift"] for s in samples]),
               **{f"pos_{k}": v for k, v in pos.items()}}
-    expert, loss = pos["expert"], pos["loss"]
+    expert, loss = pos.get("expert"), pos["loss"]  # expert is None for a dense model
     d, c, tm = loss[:, 1] - loss[:, 0], loss[:, 2] - loss[:, 0], pos["target_is_mention"]
     mean = lambda v, m: float(v[m].mean()) if m.any() else None
-    per_expert = []
-    for e in range(N_EXP):  # the expert chosen with the untouched image
-        m = expert[:, 0] == e
-        per_expert.append({"expert": e, "n": int(m.sum()), "share": float(m.mean()), "d_object": mean(d, m), "c_control": mean(c, m),
-                           "d_object_at_object_words": mean(d, m & tm), "c_control_at_object_words": mean(c, m & tm)})
-    summary = {"samples": meta["counts"], "n_captions": len(rows), "n_word_positions": int(len(expert)),
+    summary = {"samples": meta["counts"], "n_captions": len(rows), "n_word_positions": int(len(loss)),
                "stored_vs_fresh_feature_max_abs_diff": meta["stored_vs_fresh_feature_max_abs_diff"],
                "loss": {r: float(loss[:, k].mean()) for k, r in enumerate(OCC_RUNS)},
                "d_object_mean": float(d.mean()), "c_control_mean": float(c.mean()),
                "target_is_object_word": {"n": int(tm.sum()), "d_object": mean(d, tm), "c_control": mean(c, tm)},
-               "other_positions": {"n": int((~tm).sum()), "d_object": mean(d, ~tm), "c_control": mean(c, ~tm)},
-               "per_expert": per_expert,
-               "routing_change": {"object": change_stats(expert, 1), "control": change_stats(expert, 2)}}
+               "other_positions": {"n": int((~tm).sum()), "d_object": mean(d, ~tm), "c_control": mean(c, ~tm)}}
+    if expert is not None:
+        per_expert = []
+        for e in range(N_EXP):  # the expert chosen with the untouched image
+            m = expert[:, 0] == e
+            per_expert.append({"expert": e, "n": int(m.sum()), "share": float(m.mean()), "d_object": mean(d, m), "c_control": mean(c, m),
+                               "d_object_at_object_words": mean(d, m & tm), "c_control_at_object_words": mean(c, m & tm)})
+        summary["per_expert"] = per_expert
+        summary["routing_change"] = {"object": change_stats(expert, 1), "control": change_stats(expert, 2)}
     return arrays, summary
 
 
@@ -377,9 +385,6 @@ def main():
     for run_dir in a.runs:
         name, t0 = os.path.basename(os.path.normpath(run_dir)), time.time()
         model, targs = K.load_model(run_dir, len(vocab), device, a.ckpt)
-        if model.moe is None:
-            print(f"{name}: dense run, no experts to look at; skipped")
-            continue
         for part in parts:
             arrays, summary = run_swap(model, val, items, pick, device, a.batch) if part == "swap" else \
                 run_occlusion(model, val, *occ, device, a.batch)

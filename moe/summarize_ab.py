@@ -58,7 +58,7 @@ f = lambda v: "-" if v is None else f"{v:.3f}"
 lines += ["\n### B. Occlusion per expert (expert chosen with the own image; rows sorted by share of word positions)\n",
           "| run | expert | share | d all | c all | d object words | c object words |", "|---" * 7 + "|"]
 for name, r in runs["occlusion"].items():
-    for e in sorted(r["per_expert"], key=lambda e: -e["share"]):
+    for e in sorted(r.get("per_expert", []), key=lambda e: -e["share"]):  # dense runs have no experts
         lines.append(f"| {name} | {e['expert']} | {e['share']:.3f} | {f(e['d_object'])} | {f(e['c_control'])} | "
                      f"{f(e['d_object_at_object_words'])} | {f(e['c_control_at_object_words'])} |")
 open(outf, "w").write("\n".join(lines) + "\n")

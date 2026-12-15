@@ -240,7 +240,9 @@ the first call and kept in `eval_cache/`, so every run is measured on the same s
 Outputs in `--out`: `<run>_swap.json`, `<run>_occlusion.json` (summary numbers) and `<run>_swap.npz`,
 `<run>_occlusion.npz` (one row per word position: token ids, expert, router probabilities and loss in the three
 runs; for occlusion also the sample's class, box area and whether the word names the object). Expert numbers
-are not comparable between runs, so per-expert results are reported per run.
+are not comparable between runs, so per-expert results are reported per run. Dense runs can be given too: they
+have no experts, so they get the loss numbers only (how much the loss rises when the image is swapped or the
+object is covered), as a reference for the MoE runs.
 
 ## Tests (CPU, synthetic data, no COCO needed)
 

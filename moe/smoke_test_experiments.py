@@ -59,7 +59,7 @@ cmd = [sys.executable, f"{code}/experiments.py", "runs/moe_s0", "runs/dense_s0",
 env = dict(os.environ, PYTHONPATH=code)
 subprocess.run(cmd, cwd=d, env=env, check=True)
 subprocess.run(cmd, cwd=d, env=env, check=True)  # second call: replacement images and covered features come from eval_cache/
-assert sorted(os.listdir(f"{d}/results_ab")) == ["moe_s0_occlusion.json", "moe_s0_occlusion.npz", "moe_s0_swap.json", "moe_s0_swap.npz"]
+assert sorted(os.listdir(f"{d}/results_ab")) == [f"{n}_s0_{p}.{e}" for n in ("dense", "moe") for p in ("occlusion", "swap") for e in ("json", "npz")]
 s, z = json.load(open(f"{d}/results_ab/moe_s0_swap.json")), np.load(f"{d}/results_ab/moe_s0_swap.npz")
 assert s["n_captions"] == 5 * N and z["pos_expert"].shape == (s["n_word_positions"], 3) and z["pos_probs"].shape[1:] == (3, 8)
 assert (z["item_similar_image_id"] != z["item_image_id"]).all() and (z["item_unrelated_image_id"] != z["item_image_id"]).all()
@@ -73,5 +73,11 @@ print("swap:", {k: round(s[k]["change_rate"], 3) for k in ("similar", "unrelated
 subprocess.run([sys.executable, f"{code}/summarize_ab.py", "results_ab"], cwd=d, env=env, check=True, stdout=subprocess.DEVNULL)
 table = open(f"{d}/results_ab/summary.md").read()
 assert "| moe | 1 |" in table and table.count("| moe_s0 |") == 8
+# the dense run has the loss numbers and nothing about experts
+s, o = (json.load(open(f"{d}/results_ab/dense_s0_{p}.json")) for p in ("swap", "occlusion"))
+z = np.load(f"{d}/results_ab/dense_s0_swap.npz")
+assert "loss_increase" in s["unrelated"] and "change_rate" not in s["unrelated"] and "pos_expert" not in z and z["pos_loss"].shape[1] == 3
+assert o["target_is_object_word"]["d_object"] is not None and "per_expert" not in o
+assert "| dense | 1 |" in table and "| dense_s0 |" not in table
 shutil.rmtree(d)
 print("EXPERIMENTS SMOKE TEST OK")
