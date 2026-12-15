@@ -86,18 +86,18 @@ Design choices that matter when reading results:
 |---|---|
 | `model.py` | `Captioner` and the `MoE` layer. |
 | `train.py` | Trains one run; saves a checkpoint after every epoch, keeps the best epoch, and resumes automatically. |
-| `run_all.sh` | Runs the 12 runs of the experiment (2 MoE positions x balance loss on/off x 3 seeds). |
+| `run_all.sh` | Runs the 15 runs of the experiment (2 MoE positions x balance loss on/off x 3 seeds, plus the dense baseline x 3 seeds). |
 | `pilot.py` | Quick check on dev: caption NLL, word load per expert, and NLL increase when the MoE output (word positions) or the image FFN output (image positions) is removed. |
 
 ```bash
 # one run
 python3 train.py --name block2_bal_s0 --moe-layer 1 --lam 0.01 --seed 0      # defaults: 4 epochs, batch 256, lr 3e-4
 
-# all 12 runs; re-running the same command resumes unfinished runs
+# all 15 runs; re-running the same command resumes unfinished runs
 tmux new -s train
 bash run_all.sh                    # one after another
 JOBS=3 bash run_all.sh             # three at a time on the same GPU
-SEEDS="0" bash run_all.sh          # only seed 0 (4 runs)
+SEEDS="0" bash run_all.sh          # only seed 0 (5 runs)
 ```
 
 Runs in `run_all.sh` (suffix `_s0/_s1/_s2` = seed):
@@ -108,6 +108,7 @@ Runs in `run_all.sh` (suffix `_s0/_s1/_s2` = seed):
 | `block1_nobal` | block 1 | 0 | off (lambda = 0) |
 | `block2_bal` | block 2 | 1 | on, lambda = 0.01 |
 | `block2_nobal` | block 2 | 1 | off (lambda = 0) |
+| `dense` | none (dense baseline) | -1 | none |
 
 Outputs per run: `runs/<name>/ckpt.pt` (model, optimizer, args; overwritten every epoch, so it is the last epoch),
 `runs/<name>/best.pt` (model and args of the epoch with the lowest dev NLL),
