@@ -1,0 +1,218 @@
+{
+ "run": "runs/block1_lam0.001_s2",
+ "args": {
+  "coco": "/home/hanan_dev04/coco",
+  "feats": "feats",
+  "lam": 0.001,
+  "moe_layer": 0,
+  "seed": 2,
+  "epochs": 4,
+  "batch": 256,
+  "lr": 0.0003,
+  "name": "block1_lam0.001_s2"
+ },
+ "ckpt": "best",
+ "samples": {
+  "mentioned_and_present": 8858,
+  "dropped_too_large": 2808,
+  "dropped_no_control_place": 875,
+  "kept": 5175
+ },
+ "n_captions": 16280,
+ "n_word_positions": 192329,
+ "stored_vs_fresh_feature_max_abs_diff": 0.0,
+ "loss": {
+  "original": 2.0204641819000244,
+  "object": 2.3483188152313232,
+  "control": 2.0675048828125
+ },
+ "d_object_mean": 0.3278545141220093,
+ "c_control_mean": 0.04704046621918678,
+ "d_minus_c_mean": 0.2808140218257904,
+ "target_is_object_word": {
+  "n": 18005,
+  "d_object": 1.921877145767212,
+  "c_control": 0.05606412887573242
+ },
+ "other_positions": {
+  "n": 174324,
+  "d_object": 0.16321635246276855,
+  "c_control": 0.046108461916446686
+ },
+ "per_expert": [
+  {
+   "expert": 0,
+   "n": 31385,
+   "share": 0.16318391922175024,
+   "d_object": 0.12106195092201233,
+   "c_control": 0.0222520399838686,
+   "d_minus_c": 0.09880990535020828,
+   "n_object_words": 295,
+   "d_object_at_object_words": 1.1164734363555908,
+   "c_control_at_object_words": 0.052265800535678864,
+   "d_minus_c_at_object_words": 1.064207673072815,
+   "d_minus_c_se": 0.004512577202662315,
+   "d_minus_c_at_object_words_se": 0.08892902108422839
+  },
+  {
+   "expert": 1,
+   "n": 4591,
+   "share": 0.023870555142490212,
+   "d_object": 0.24667780101299286,
+   "c_control": 0.03948299214243889,
+   "d_minus_c": 0.20719480514526367,
+   "n_object_words": 107,
+   "d_object_at_object_words": 2.32936692237854,
+   "c_control_at_object_words": 0.07796736806631088,
+   "d_minus_c_at_object_words": 2.2513997554779053,
+   "d_minus_c_se": 0.020442915174640097,
+   "d_minus_c_at_object_words_se": null
+  },
+  {
+   "expert": 2,
+   "n": 1632,
+   "share": 0.008485459811052936,
+   "d_object": 0.18264292180538177,
+   "c_control": 0.03570372611284256,
+   "d_minus_c": 0.1469392031431198,
+   "n_object_words": 51,
+   "d_object_at_object_words": 2.1225969791412354,
+   "c_control_at_object_words": -0.019695980474352837,
+   "d_minus_c_at_object_words": 2.1422924995422363,
+   "d_minus_c_se": null,
+   "d_minus_c_at_object_words_se": null
+  },
+  {
+   "expert": 3,
+   "n": 6846,
+   "share": 0.035595256045630144,
+   "d_object": 0.1978677362203598,
+   "c_control": 0.03283842280507088,
+   "d_minus_c": 0.16502933204174042,
+   "n_object_words": 173,
+   "d_object_at_object_words": 2.5993120670318604,
+   "c_control_at_object_words": 0.04759998619556427,
+   "d_minus_c_at_object_words": 2.5517120361328125,
+   "d_minus_c_se": 0.01513145065974593,
+   "d_minus_c_at_object_words_se": null
+  },
+  {
+   "expert": 4,
+   "n": 10305,
+   "share": 0.05358006332898315,
+   "d_object": 0.22113904356956482,
+   "c_control": 0.0410558246076107,
+   "d_minus_c": 0.18008320033550262,
+   "n_object_words": 131,
+   "d_object_at_object_words": 1.642147421836853,
+   "c_control_at_object_words": 0.08457335084676743,
+   "d_minus_c_at_object_words": 1.5575740337371826,
+   "d_minus_c_se": 0.011094141306586076,
+   "d_minus_c_at_object_words_se": null
+  },
+  {
+   "expert": 5,
+   "n": 125539,
+   "share": 0.6527304774630971,
+   "d_object": 0.4149532914161682,
+   "c_control": 0.05584307760000229,
+   "d_minus_c": 0.3591102361679077,
+   "n_object_words": 16948,
+   "d_object_at_object_words": 1.913679599761963,
+   "c_control_at_object_words": 0.052923690527677536,
+   "d_minus_c_at_object_words": 1.8607558012008667,
+   "d_minus_c_se": 0.006471744930665023,
+   "d_minus_c_at_object_words_se": 0.029832184090497895
+  },
+  {
+   "expert": 6,
+   "n": 5165,
+   "share": 0.026855024463289467,
+   "d_object": 0.1945011019706726,
+   "c_control": 0.03424355015158653,
+   "d_minus_c": 0.16025756299495697,
+   "n_object_words": 124,
+   "d_object_at_object_words": 3.341135025024414,
+   "c_control_at_object_words": 0.2606993615627289,
+   "d_minus_c_at_object_words": 3.0804359912872314,
+   "d_minus_c_se": 0.016580158956850267,
+   "d_minus_c_at_object_words_se": null
+  },
+  {
+   "expert": 7,
+   "n": 6866,
+   "share": 0.03569924452370677,
+   "d_object": 0.15947650372982025,
+   "c_control": 0.03991948440670967,
+   "d_minus_c": 0.11955700814723969,
+   "n_object_words": 176,
+   "d_object_at_object_words": 2.2977418899536133,
+   "c_control_at_object_words": 0.21640296280384064,
+   "d_minus_c_at_object_words": 2.081338882446289,
+   "d_minus_c_se": 0.01240324819919227,
+   "d_minus_c_at_object_words_se": null
+  }
+ ],
+ "d_minus_c_between_experts": {
+  "all_words": {
+   "n_experts": 7,
+   "n_images": 3471,
+   "range": 0.26030032342739534,
+   "range_ci95": [
+    0.24701644138166387,
+    0.2742909405681296
+   ],
+   "std": 0.1094356106381334,
+   "se": [
+    0.004512577202662315,
+    0.020442915174640097,
+    null,
+    0.01513145065974593,
+    0.011094141306586076,
+    0.006471744930665023,
+    0.016580158956850267,
+    0.01240324819919227
+   ],
+   "shuffled_range_mean": 0.03401329962008772,
+   "shuffled_range_p95": 0.056613904486582003,
+   "shuffled_std_mean": 0.006087746723996121,
+   "shuffled_std_p95": 0.009065007930445844
+  },
+  "object_words": {
+   "n_experts": 2,
+   "n_images": 3471,
+   "range": 0.7965481742312932,
+   "range_ci95": [
+    0.6223704287907622,
+    0.9784582338296023
+   ],
+   "std": 0.10329265819669306,
+   "se": [
+    0.08892902108422839,
+    null,
+    null,
+    null,
+    null,
+    0.029832184090497895,
+    null,
+    null
+   ],
+   "shuffled_range_mean": 0.09719659034374493,
+   "shuffled_range_p95": 0.2368061178869021,
+   "shuffled_std_mean": 0.012604001250708062,
+   "shuffled_std_p95": 0.030707914706330178
+  }
+ },
+ "routing_change": {
+  "object": {
+   "change_rate": 0.0933244596498708,
+   "chance_rate": 0.5576187222465858,
+   "r": 0.1673624932711667
+  },
+  "control": {
+   "change_rate": 0.07756500579735766,
+   "chance_rate": 0.5600382914038764,
+   "r": 0.13849946867547488
+  }
+ }
+}

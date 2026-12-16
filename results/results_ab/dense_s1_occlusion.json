@@ -1,0 +1,42 @@
+{
+ "run": "runs/dense_s1",
+ "args": {
+  "coco": "/home/hanan_dev04/coco",
+  "feats": "feats",
+  "lam": 0.01,
+  "moe_layer": -1,
+  "seed": 1,
+  "epochs": 4,
+  "batch": 256,
+  "lr": 0.0003,
+  "name": "dense_s1"
+ },
+ "ckpt": "best",
+ "samples": {
+  "mentioned_and_present": 8858,
+  "dropped_too_large": 2808,
+  "dropped_no_control_place": 875,
+  "kept": 5175
+ },
+ "n_captions": 16280,
+ "n_word_positions": 192329,
+ "stored_vs_fresh_feature_max_abs_diff": 0.0,
+ "loss": {
+  "original": 2.0303664207458496,
+  "object": 2.342244863510132,
+  "control": 2.0729904174804688
+ },
+ "d_object_mean": 0.311878502368927,
+ "c_control_mean": 0.04262403026223183,
+ "d_minus_c_mean": 0.2692544758319855,
+ "target_is_object_word": {
+  "n": 18005,
+  "d_object": 1.864257574081421,
+  "c_control": 0.032677628099918365
+ },
+ "other_positions": {
+  "n": 174324,
+  "d_object": 0.15154151618480682,
+  "c_control": 0.04365134239196777
+ }
+}

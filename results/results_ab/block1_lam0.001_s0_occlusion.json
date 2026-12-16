@@ -1,0 +1,218 @@
+{
+ "run": "runs/block1_lam0.001_s0",
+ "args": {
+  "coco": "/home/hanan_dev04/coco",
+  "feats": "feats",
+  "lam": 0.001,
+  "moe_layer": 0,
+  "seed": 0,
+  "epochs": 4,
+  "batch": 256,
+  "lr": 0.0003,
+  "name": "block1_lam0.001_s0"
+ },
+ "ckpt": "best",
+ "samples": {
+  "mentioned_and_present": 8858,
+  "dropped_too_large": 2808,
+  "dropped_no_control_place": 875,
+  "kept": 5175
+ },
+ "n_captions": 16280,
+ "n_word_positions": 192329,
+ "stored_vs_fresh_feature_max_abs_diff": 0.0,
+ "loss": {
+  "original": 2.0292649269104004,
+  "object": 2.344489574432373,
+  "control": 2.0864603519439697
+ },
+ "d_object_mean": 0.31522464752197266,
+ "c_control_mean": 0.05719541013240814,
+ "d_minus_c_mean": 0.2580292224884033,
+ "target_is_object_word": {
+  "n": 18005,
+  "d_object": 1.8359591960906982,
+  "c_control": 0.09523351490497589
+ },
+ "other_positions": {
+  "n": 174324,
+  "d_object": 0.15815606713294983,
+  "c_control": 0.053266655653715134
+ },
+ "per_expert": [
+  {
+   "expert": 0,
+   "n": 82777,
+   "share": 0.43039271248745636,
+   "d_object": 0.19116725027561188,
+   "c_control": 0.03772876039147377,
+   "d_minus_c": 0.1534384936094284,
+   "n_object_words": 5923,
+   "d_object_at_object_words": 1.3838162422180176,
+   "c_control_at_object_words": 0.08725910633802414,
+   "d_minus_c_at_object_words": 1.2965573072433472,
+   "d_minus_c_se": 0.004500249231622191,
+   "d_minus_c_at_object_words_se": 0.03779501358459943
+  },
+  {
+   "expert": 1,
+   "n": 4754,
+   "share": 0.02471806123881474,
+   "d_object": 0.23183591663837433,
+   "c_control": 0.060513339936733246,
+   "d_minus_c": 0.17132256925106049,
+   "n_object_words": 114,
+   "d_object_at_object_words": 2.5045011043548584,
+   "c_control_at_object_words": 0.3121829926967621,
+   "d_minus_c_at_object_words": 2.1923179626464844,
+   "d_minus_c_se": 0.014676661136531773,
+   "d_minus_c_at_object_words_se": null
+  },
+  {
+   "expert": 2,
+   "n": 14175,
+   "share": 0.07370183383681088,
+   "d_object": 0.16013285517692566,
+   "c_control": 0.04122390225529671,
+   "d_minus_c": 0.11890895664691925,
+   "n_object_words": 366,
+   "d_object_at_object_words": 1.8403023481369019,
+   "c_control_at_object_words": 0.20699672400951385,
+   "d_minus_c_at_object_words": 1.6333054304122925,
+   "d_minus_c_se": 0.00760728202573578,
+   "d_minus_c_at_object_words_se": 0.1175963796560844
+  },
+  {
+   "expert": 3,
+   "n": 15154,
+   "share": 0.07879206983866188,
+   "d_object": 0.14544843137264252,
+   "c_control": 0.04158429801464081,
+   "d_minus_c": 0.10386413335800171,
+   "n_object_words": 289,
+   "d_object_at_object_words": 1.5901836156845093,
+   "c_control_at_object_words": 0.1551862210035324,
+   "d_minus_c_at_object_words": 1.434997320175171,
+   "d_minus_c_se": 0.007730289783850238,
+   "d_minus_c_at_object_words_se": 0.13415222803093246
+  },
+  {
+   "expert": 4,
+   "n": 50574,
+   "share": 0.262955664512372,
+   "d_object": 0.6987161040306091,
+   "c_control": 0.10702405869960785,
+   "d_minus_c": 0.5916920900344849,
+   "n_object_words": 10774,
+   "d_object_at_object_words": 2.0678701400756836,
+   "c_control_at_object_words": 0.0832606628537178,
+   "d_minus_c_at_object_words": 1.984609603881836,
+   "d_minus_c_se": 0.012469945509036979,
+   "d_minus_c_at_object_words_se": 0.03656613195127807
+  },
+  {
+   "expert": 5,
+   "n": 17160,
+   "share": 0.08922211418974778,
+   "d_object": 0.13478119671344757,
+   "c_control": 0.03510905057191849,
+   "d_minus_c": 0.09967213869094849,
+   "n_object_words": 337,
+   "d_object_at_object_words": 1.7304805517196655,
+   "c_control_at_object_words": 0.21355223655700684,
+   "d_minus_c_at_object_words": 1.5169281959533691,
+   "d_minus_c_se": 0.005757304066964138,
+   "d_minus_c_at_object_words_se": 0.11259496932764845
+  },
+  {
+   "expert": 6,
+   "n": 3715,
+   "share": 0.019315859802733856,
+   "d_object": 0.17514464259147644,
+   "c_control": 0.04413474723696709,
+   "d_minus_c": 0.13100990653038025,
+   "n_object_words": 59,
+   "d_object_at_object_words": 2.338888168334961,
+   "c_control_at_object_words": 0.15428383648395538,
+   "d_minus_c_at_object_words": 2.1846044063568115,
+   "d_minus_c_se": 0.014666187657872557,
+   "d_minus_c_at_object_words_se": null
+  },
+  {
+   "expert": 7,
+   "n": 4020,
+   "share": 0.020901684093402453,
+   "d_object": 0.23036180436611176,
+   "c_control": 0.04875556007027626,
+   "d_minus_c": 0.1816062331199646,
+   "n_object_words": 143,
+   "d_object_at_object_words": 3.0844147205352783,
+   "c_control_at_object_words": 0.44423046708106995,
+   "d_minus_c_at_object_words": 2.640184164047241,
+   "d_minus_c_se": 0.018979840927319424,
+   "d_minus_c_at_object_words_se": null
+  }
+ ],
+ "d_minus_c_between_experts": {
+  "all_words": {
+   "n_experts": 8,
+   "n_images": 3471,
+   "range": 0.4920199585289384,
+   "range_ci95": [
+    0.47047320549464583,
+    0.519942120797219
+   ],
+   "std": 0.2003480047380533,
+   "se": [
+    0.004500249231622191,
+    0.014676661136531773,
+    0.00760728202573578,
+    0.007730289783850238,
+    0.012469945509036979,
+    0.005757304066964138,
+    0.014666187657872557,
+    0.018979840927319424
+   ],
+   "shuffled_range_mean": 0.03409358894414587,
+   "shuffled_range_p95": 0.055996409967290536,
+   "shuffled_std_mean": 0.006308564068066528,
+   "shuffled_std_p95": 0.009146571672223134
+  },
+  "object_words": {
+   "n_experts": 5,
+   "n_images": 3471,
+   "range": 0.688052356732493,
+   "range_ci95": [
+    0.5963358255967363,
+    0.8202782652171312
+   ],
+   "std": 0.3238378444488709,
+   "se": [
+    0.03779501358459943,
+    null,
+    0.1175963796560844,
+    0.13415222803093246,
+    0.03656613195127807,
+    0.11259496932764845,
+    null,
+    null
+   ],
+   "shuffled_range_mean": 0.203204893509786,
+   "shuffled_range_p95": 0.3645088128580964,
+   "shuffled_std_mean": 0.028521187780535435,
+   "shuffled_std_p95": 0.04746973769008513
+  }
+ },
+ "routing_change": {
+  "object": {
+   "change_rate": 0.07805375164431781,
+   "chance_rate": 0.7224869518971074,
+   "r": 0.10803482532018625
+  },
+  "control": {
+   "change_rate": 0.052098227516391184,
+   "chance_rate": 0.724346935155263,
+   "r": 0.07192441216752575
+  }
+ }
+}

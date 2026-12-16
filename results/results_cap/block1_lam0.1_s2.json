@@ -1,0 +1,178 @@
+{
+ "run": "runs/block1_lam0.1_s2",
+ "args": {
+  "coco": "/home/hanan_dev04/coco",
+  "feats": "feats",
+  "lam": 0.1,
+  "moe_layer": 0,
+  "seed": 2,
+  "epochs": 4,
+  "batch": 256,
+  "lr": 0.0003,
+  "name": "block1_lam0.1_s2"
+ },
+ "ckpt": "best",
+ "caption": {
+  "bleu4": 0.3087409578749892,
+  "bleu1": 0.7264050684651395,
+  "cider": 1.0047646074156107,
+  "mean_len": 9.786,
+  "distinct_words": 995,
+  "object_recall": 0.6704119850187266,
+  "hallucination_rate": 0.13766319616592299,
+  "per_class": {
+   "person": {
+    "recall": 0.884871550903901,
+    "n_images": 2102
+   },
+   "bicycle": {
+    "recall": 0.6060606060606061,
+    "n_images": 66
+   },
+   "car": {
+    "recall": 0.26339285714285715,
+    "n_images": 224
+   },
+   "motorcycle": {
+    "recall": 0.8103448275862069,
+    "n_images": 116
+   },
+   "airplane": {
+    "recall": 0.8421052631578947,
+    "n_images": 76
+   },
+   "bus": {
+    "recall": 0.7295597484276729,
+    "n_images": 159
+   },
+   "train": {
+    "recall": 0.8289473684210527,
+    "n_images": 152
+   },
+   "truck": {
+    "recall": 0.35,
+    "n_images": 140
+   },
+   "boat": {
+    "recall": 0.7272727272727273,
+    "n_images": 77
+   },
+   "bench": {
+    "recall": 0.5895522388059702,
+    "n_images": 134
+   },
+   "bird": {
+    "recall": 0.7142857142857143,
+    "n_images": 63
+   },
+   "cat": {
+    "recall": 0.927710843373494,
+    "n_images": 166
+   },
+   "dog": {
+    "recall": 0.8540145985401459,
+    "n_images": 137
+   },
+   "horse": {
+    "recall": 0.8571428571428571,
+    "n_images": 105
+   },
+   "sheep": {
+    "recall": 0.7636363636363637,
+    "n_images": 55
+   },
+   "cow": {
+    "recall": 0.7714285714285715,
+    "n_images": 70
+   },
+   "elephant": {
+    "recall": 0.896551724137931,
+    "n_images": 87
+   },
+   "bear": {
+    "recall": 0.9111111111111111,
+    "n_images": 45
+   },
+   "zebra": {
+    "recall": 0.9358974358974359,
+    "n_images": 78
+   },
+   "giraffe": {
+    "recall": 0.945054945054945,
+    "n_images": 91
+   },
+   "umbrella": {
+    "recall": 0.5702479338842975,
+    "n_images": 121
+   },
+   "kite": {
+    "recall": 0.84375,
+    "n_images": 32
+   },
+   "skateboard": {
+    "recall": 0.8181818181818182,
+    "n_images": 33
+   },
+   "surfboard": {
+    "recall": 0.7735849056603774,
+    "n_images": 53
+   },
+   "tennis racket": {
+    "recall": 0.7575757575757576,
+    "n_images": 33
+   },
+   "bottle": {
+    "recall": 0.14754098360655737,
+    "n_images": 122
+   },
+   "cup": {
+    "recall": 0.11180124223602485,
+    "n_images": 161
+   },
+   "bowl": {
+    "recall": 0.313953488372093,
+    "n_images": 172
+   },
+   "pizza": {
+    "recall": 0.8015873015873016,
+    "n_images": 126
+   },
+   "cake": {
+    "recall": 0.6039603960396039,
+    "n_images": 101
+   },
+   "chair": {
+    "recall": 0.1361111111111111,
+    "n_images": 360
+   },
+   "couch": {
+    "recall": 0.48863636363636365,
+    "n_images": 176
+   },
+   "bed": {
+    "recall": 0.6830985915492958,
+    "n_images": 142
+   },
+   "dining table": {
+    "recall": 0.45348837209302323,
+    "n_images": 430
+   },
+   "toilet": {
+    "recall": 0.8095238095238095,
+    "n_images": 126
+   },
+   "tv": {
+    "recall": 0.2848101265822785,
+    "n_images": 158
+   },
+   "laptop": {
+    "recall": 0.6842105263157895,
+    "n_images": 133
+   },
+   "clock": {
+    "recall": 0.8679245283018868,
+    "n_images": 53
+   }
+  }
+ }
+}

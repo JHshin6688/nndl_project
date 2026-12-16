@@ -1,0 +1,98 @@
+{
+ "run": "runs/dense_s0",
+ "args": {
+  "coco": "/home/hanan_dev04/coco",
+  "feats": "feats",
+  "lam": 0.01,
+  "moe_layer": -1,
+  "seed": 0,
+  "epochs": 4,
+  "batch": 256,
+  "lr": 0.0003,
+  "name": "dense_s0"
+ },
+ "ckpt": "best",
+ "n_captions": 25000,
+ "n_word_positions": 285990,
+ "loss": {
+  "original": 2.1521334648132324,
+  "similar": 2.56133770942688,
+  "unrelated": 4.138869285583496
+ },
+ "similar": {
+  "loss_increase": 0.40920424461364746
+ },
+ "unrelated": {
+  "loss_increase": 1.9867358207702637
+ },
+ "after_a": {
+  "n_positions": 7518,
+  "n_images": 3043,
+  "groups": {
+   "accessory": 10,
+   "animal": 1116,
+   "appliance": 71,
+   "electronic": 138,
+   "food": 214,
+   "furniture": 187,
+   "indoor": 209,
+   "kitchen": 97,
+   "outdoor": 235,
+   "person": 4642,
+   "sports": 36,
+   "vehicle": 563
+  }
+ },
+ "similar_jaccard_mean": 0.47328850626945496,
+ "shared_words_mean": {
+  "similar": 3.11832,
+  "unrelated": 0.0,
+  "caption_content_words": 5.4252
+ },
+ "kmeans": {
+  "block1": {
+   "usage": [
+    0.1720095108220567,
+    0.11652155669778663,
+    0.08741564390363299,
+    0.19502779817476135,
+    0.11780831497604811,
+    0.06858631420679044,
+    0.09518864295954405,
+    0.1474422182593797
+   ],
+   "similar": {
+    "change_rate": 0.02585754746669464,
+    "chance_rate": 0.8617849524395993,
+    "r": 0.030004640245220506
+   },
+   "unrelated": {
+    "change_rate": 0.03464107136613168,
+    "chance_rate": 0.8617814157968632,
+    "r": 0.040197050819551654
+   }
+  },
+  "block2": {
+   "usage": [
+    0.17712157767754116,
+    0.1393789992657086,
+    0.08771285709290534,
+    0.10364348403790342,
+    0.08105178502744852,
+    0.1663589636001259,
+    0.10219937760061541,
+    0.14253295569775168
+   ],
+   "similar": {
+    "change_rate": 0.0339941956012448,
+    "chance_rate": 0.8657417177374356,
+    "r": 0.039265978414539854
+   },
+   "unrelated": {
+    "change_rate": 0.04567292562677017,
+    "chance_rate": 0.8656362437252492,
+    "r": 0.05276226123598707
+   }
+  }
+ }
+}
